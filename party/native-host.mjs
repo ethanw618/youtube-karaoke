@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // The phone queue, started by Chrome when the karaoke panel's "Start phone queue" is pressed
 // (native messaging: party/install.mjs registers this once). It runs the server while Chrome keeps
-// the connection open, and stops when the button is pressed again, the karaoke stops, or Chrome
-// closes. stdout is Chrome's message channel, so everything else goes to stderr.
+// the connection open, and stops when the button is pressed again, the karaoke is turned off or
+// its tab closed (the service worker's stopKaraoke), or Chrome closes. stdout is Chrome's message channel, so everything else goes to stderr.
 //   → Chrome: { type: 'started', joinUrl } | { type: 'failed', code, reason }
 //   ← Chrome: { type: 'stop' }
 

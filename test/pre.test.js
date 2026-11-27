@@ -66,7 +66,9 @@ test("a queued song's start is separated between live chunks, then prefills the 
     assert.ok(Math.abs(pf.vocL[i] - song[i] / 2) < 1e-6, `vocals at ${i}`);
   }
   assert.equal(pf.fadeAt, 500 + 100 + 500); // after the look-ahead (latency + the engine's delay)
-  ch.port2.postMessage({ type: 'prefilled' });
+  assert.equal(pf.reqId, 3);
+  ch.port2.postMessage({ type: 'prefilled', reqId: 99 }); // another request's: not this one's answer
+  ch.port2.postMessage({ type: 'prefilled', reqId: pf.reqId });
   const done = await until((m) => m.reqId === 3);
   assert.equal(done.ok, true);
   assert.equal(done.startSec, 0.6); // where the song's hidden copy carries on from

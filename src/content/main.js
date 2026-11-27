@@ -155,7 +155,8 @@ setInterval(partyTick, PARTY_EVERY_MS);
 
 // Chrome's copy of the server (PARTY_HOST): started with the button, and again if it stopped (the
 // service worker restarted) or wasn't set up yet (it is once party/install.mjs has run)
-const PARTY_RESTART_MS = { off: 5000, missing: 10000 };
+// (elsewhere: another copy had the port, and may be gone now; failed: tried again, slowly)
+const PARTY_RESTART_MS = { off: 5000, missing: 10000, elsewhere: 5000, failed: 30000 };
 async function partyHost(on) {
   st.party.host = await send({ type: M.PARTY_HOST, on }) ?? st.party.host;
   st.party.hostAt = Date.now();
@@ -368,6 +369,11 @@ async function playNext({ ended = false } = {}) {
       st.lookahead.stop({ handover: true }); // holds the pipeline, the AI stays, the copy pauses
       st.lookahead = null;
       // skipped, its start separated ahead: the output starts with that, its copy where it carries on
+      // (the old video paused and the message shown first: asking takes a moment)
+      const old = getVideo();
+      if (old && !old.paused && !isAdShowing(getPlayer())) old.pause();
+      if (old) old.style.filter = 'brightness(0.35)';
+      st.overlay?.setCountdown('Next song…');
       let fedMs = null;
       if (!ended && preState(song.id) === 'ready') {
         const r = await send({ type: M.PRE_PREFILL, id: song.id });
@@ -465,11 +471,18 @@ function onAudioStatus(msg) {
   st.al = { state: alState, progress: msg.alProgress ?? null, failReason: msg.alFailReason ?? null };
   // voice prints (a duet's singers): when the model loads or fails, for the sync report
   if ((msg.prState ?? null) !== st.prState) { st.prState = msg.prState ?? null; aiEvents.add(videoNow(), 'prints', st.prState); }
+  const before = st.engine;
   st.engine = {
     engine: msg.engine || 'classic', engineState: msg.engineState ?? null, progress: msg.progress ?? null,
     failReason: msg.failReason ?? null, failDetail: msg.failDetail ?? null,
     aiLatencySeconds: msg.aiLatencySeconds ?? null,
   };
+  // the AI started over (a new look-ahead, or it failed): the songs' starts it had separated are gone
+  if (before.engineState === 'ready' && (st.engine.engineState !== 'ready'
+    || Math.abs((st.engine.aiLatencySeconds ?? 0) - (before.aiLatencySeconds ?? 0)) > 0.05)) {
+    pre.clear();
+    refreshQueue();
+  }
   if (st.engine.engineState === 'failed') {
     cancelHandover();
     stopLookahead();
@@ -1112,6 +1125,7 @@ function mount() {
   refreshStatus();
   refreshQueue();
   refreshParty();
+  if (st.params.party) partyHost(true); // left on: back with the karaoke
   st.raf = requestAnimationFrame(tick);
   st.syncTimer = setInterval(runAutoSync, AUTOSYNC_EVERY_MS);
   st.voiceTimer = setInterval(updateVoices, VOICES_EVERY_MS);

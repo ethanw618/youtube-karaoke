@@ -141,3 +141,13 @@ test('YouTube search: the plain videos from a results page, no live streams', as
     { id: 'ccccccccccc', title: 'Another Made-up Song', channel: 'A Channel', length: '4:10' },
   ]);
 });
+
+test('companion server: a mangled room key is refused, not an error', async () => {
+  const { p, base, k } = await startServer();
+  try {
+    const odd = 'é'.repeat(k.length); // as many characters, more bytes
+    assert.equal((await fetch(`${base}/api/state?k=${encodeURIComponent(odd)}`)).status, 403);
+  } finally {
+    p.kill();
+  }
+});

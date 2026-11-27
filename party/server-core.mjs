@@ -73,7 +73,8 @@ export function startPartyServer({ port = PARTY_PORT, host = null, secret, noTit
 
   const secretOk = (u) => {
     const k = u.searchParams.get('k') || '';
-    return k.length === SECRET.length && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(SECRET));
+    const a = Buffer.from(k), b = Buffer.from(SECRET);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
   };
 
   function limited(ip) {

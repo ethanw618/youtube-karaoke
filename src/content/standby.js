@@ -103,6 +103,7 @@ export class Standby {
       if (v.currentTime > 0.05) {
         v.currentTime = 0;
         await new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000); });
+        if (!this.capturing) return null;
       }
       track = v.captureStream().getAudioTracks()[0];
       if (!track) return null;
@@ -114,7 +115,7 @@ export class Standby {
       const deadline = Date.now() + (seconds + 15) * 1000;
       while (v.currentTime - t0 < seconds && Date.now() < deadline && this.capturing) {
         const got = await Promise.race([reader.read(), new Promise((r) => setTimeout(() => r(null), READ_TIMEOUT_MS))]);
-        if (!got || got.done) return null;
+        if (!got || got.done || !this.capturing) { got?.value?.close(); return null; }
         const a = got.value;
         rate = a.sampleRate;
         const l = new Float32Array(a.numberOfFrames), r = new Float32Array(a.numberOfFrames);
@@ -125,9 +126,11 @@ export class Standby {
         n += l.length;
         if (isAdShowing(this.iframe?.contentDocument?.getElementById('movie_player'))) return null;
       }
+      // reset or handed over meanwhile: the copy isn't ours to pause any more
+      if (!this.capturing) return null;
       const played = v.currentTime - t0;
       v.pause();
-      if (!this.capturing || played < seconds || !rate) return null;
+      if (played < seconds || !rate) return null;
       // sound captured before the video started: the extra samples, from the start
       const extra = n - Math.round(played * rate);
       if (Math.abs(extra) > CAPTURE_SLACK_SEC * rate) return null;
@@ -144,8 +147,10 @@ export class Standby {
     } finally {
       reader?.cancel().catch(() => {});
       track?.stop();
+      // still capturing: ended here, so back to waiting at its start (else reset, cue or takeOver
+      // stopped it, and the copy is where they left it, maybe playing as the next song's)
+      if (this.capturing && v && this.iframe) { v.pause(); v.currentTime = 0; v.muted = true; }
       this.capturing = false;
-      if (v && !this.feeding) { v.pause(); v.currentTime = 0; v.muted = true; }
     }
   }
 
@@ -166,6 +171,7 @@ export class Standby {
   feed() {
     const v = this.#video();
     if (!v || this.feeding) return;
+    this.capturing = false;
     if (!this.started && v.currentTime > 0.3) v.currentTime = 0;
     this.started = true;
     this.feeding = true;
@@ -183,6 +189,7 @@ export class Standby {
 
   /** Back to waiting at its start (whatever it fed was flushed). */
   reset() {
+    this.capturing = false; // a capture under way stops, leaving the copy to this
     this.pause();
     const v = this.#video();
     if (v) { v.muted = true; v.currentTime = 0; }
@@ -196,6 +203,7 @@ export class Standby {
    * @param {{ fedMs?: number }} [o] fedMs: how much of its start the pipeline holds (a prefill)
    */
   takeOver({ fedMs = null } = {}) {
+    this.capturing = false;
     this.pause();
     clearInterval(this.timer);
     this.#unguard();

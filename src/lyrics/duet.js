@@ -10,8 +10,16 @@ const LABEL = { male: '男', low: '男', female: '女', high: '女', both: '合'
 const LABEL_EN = { male: 'M', low: 'M', female: 'F', high: 'F', both: 'Both' };
 const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/u;
 
-/** Whether lyrics are in Chinese, Japanese or Korean (their labels are 男 / 女 / 合). */
-export const cjkLyrics = (lines) => lines.some((l) => CJK.test(l.text || ''));
+const CJK_SHARE = 0.3; // of the lines with words: a Cantopop song's English chorus still counts as Chinese
+
+/**
+ * Whether lyrics are in Chinese, Japanese or Korean (their labels are 男 / 女 / 合): enough of their
+ * lines are, not just one (a credit or an ad-lib in an English song).
+ */
+export function cjkLyrics(lines) {
+  const worded = lines.filter((l) => /\p{L}/u.test(l.text || ''));
+  return worded.length > 0 && worded.filter((l) => CJK.test(l.text)).length >= CJK_SHARE * worded.length;
+}
 
 /** The other singer of a duet, or null (both, or not known). */
 export const otherSinger = (s) => OTHER[s] ?? null;

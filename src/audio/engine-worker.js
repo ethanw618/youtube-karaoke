@@ -25,7 +25,7 @@ const PRE_KEEP = 3; // songs' starts kept
 const PRE_FADE_AT_SEC = 0.5, PRE_FADE_SEC = 0.25; // after the look-ahead: the crossfade to the live output
 const preJobs = []; // { id, sep, l, r, pos, out } being separated
 const preCache = new Map(); // id → { left, right, vocL, vocR, strength } separated, from the song's start
-let prefillWait = null; // { reqId, startSec } until the worklet says it has it
+const prefillWaits = new Map(); // reqId → startSec, until the worklet says it has that prefill
 
 /** Linear resampling (the tab's capture and the engine may run at different rates). */
 function resample(x, from, to) {
@@ -84,9 +84,9 @@ function onPrefill(msg) {
   }
   // after any chunk being processed: its output belongs to the song being left
   queue = queue.then(() => {
-    prefillWait = { reqId: msg.reqId, startSec: D / sampleRate };
+    prefillWaits.set(msg.reqId, D / sampleRate);
     const copy = { left: pre.left.slice(), right: pre.right.slice(), vocL: pre.vocL.slice(), vocR: pre.vocR.slice(), strength: pre.strength };
-    port.postMessage({ type: 'prefill', ...copy, fadeAt, fadeLen }, [copy.left.buffer, copy.right.buffer, copy.vocL.buffer, copy.vocR.buffer]);
+    port.postMessage({ type: 'prefill', reqId: msg.reqId, ...copy, fadeAt, fadeLen }, [copy.left.buffer, copy.right.buffer, copy.vocL.buffer, copy.vocR.buffer]);
   });
 }
 
@@ -128,8 +128,10 @@ function connect(p) {
   p.onmessage = (ev) => {
     const chunk = ev.data;
     if (chunk.type === 'prefilled') {
-      if (prefillWait) self.postMessage({ type: 'prefilled', reqId: prefillWait.reqId, ok: true, startSec: prefillWait.startSec });
-      prefillWait = null;
+      if (prefillWaits.has(chunk.reqId)) {
+        self.postMessage({ type: 'prefilled', reqId: chunk.reqId, ok: true, startSec: prefillWaits.get(chunk.reqId) });
+        prefillWaits.delete(chunk.reqId);
+      }
       return;
     }
     if (chunk.type !== 'chunk') return;

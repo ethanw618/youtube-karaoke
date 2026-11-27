@@ -165,6 +165,7 @@ async function startKaraoke(tabId, streamId) {
 }
 
 async function stopKaraoke() {
+  partyHostStop(); // the phone queue goes with the karaoke (it starts again with it, if left on)
   const { karaokeTabId } = await getSession();
   await setSession({ karaokeTabId: null, status: null });
   await toOffscreen({ type: M.OFFSCREEN_STOP });

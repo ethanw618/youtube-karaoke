@@ -58,7 +58,7 @@ class EngineHost extends AudioWorkletProcessor {
         this.bridge.setHold(true);
         this.bridge.prefill(msg, { fadeAt: msg.fadeAt, fadeLen: msg.fadeLen });
         this.lastUnderruns = this.bridge.underruns;
-        port.postMessage({ type: 'prefilled' });
+        port.postMessage({ type: 'prefilled', reqId: msg.reqId });
       }
     };
   }
