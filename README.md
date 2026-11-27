@@ -1,131 +1,131 @@
 # YouTube Karaoke (Chrome extension prototype)
 
-Turns a YouTube music video into karaoke: the singer's voice is removed from the tab's audio, your
-microphone plays through the speakers with reverb, and Hong Kong KTV-style lyrics are drawn over
-the video (two alternating lines with a blue sweep). Lyrics come from [LRCLIB](https://lrclib.net).
-When LRCLIB has word timing for a song, the sweep follows each word (for Chinese songs, usually each
-phrase); the panel then shows "(word timing)" after the song name. Otherwise it sweeps evenly across each line.
+Turns a YouTube music video into karaoke:
+
+- **The singer's voice is removed** from the video's sound, by an AI running on your computer.
+- **Your microphone plays through the speakers**, with reverb.
+- **Hong Kong KTV-style lyrics** are drawn over the video: two alternating lines with a blue sweep
+  that follows each word when the lyrics have word timing. Lyrics come from
+  [LRCLIB](https://lrclib.net), and line up with the singing by themselves.
+- **A song queue** you fill from any YouTube page, or from **phones in the room** by scanning a QR
+  code. The next song is got ready while the current one plays, so there's no wait between songs.
+
+All audio stays on your computer.
 
 ## Install
 
 [![Download for Chrome](https://img.shields.io/badge/Download-for%20Chrome-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/ethanw618/youtube-karaoke/releases/latest/download/youtube-karaoke.zip)
 
-1. Click **Download for Chrome** above and unzip the file. You get a `youtube-karaoke` folder.
-2. Open `chrome://extensions`, turn on **Developer mode** (top right), click **Load unpacked**, and pick
-   that folder.
+1. Click **Download for Chrome** above and unzip it. You get a `youtube-karaoke` folder. Keep it
+   where it is: Chrome loads the extension from it.
+2. Open `chrome://extensions`, turn on **Developer mode** (top right), click **Load unpacked**, and
+   pick that folder.
 3. A setup page opens. Click **Allow microphone** and check that the level bar moves.
-4. Open a YouTube music video and click the extension's toolbar icon. The badge shows **ON**.
-   Click it again to turn karaoke off.
+4. Open a YouTube music video and click the extension's toolbar icon. The badge shows **ON**. Click
+   it again to turn karaoke off.
 
-Chrome installs extensions in one click only from the Chrome Web Store, so this takes the few steps
-above. Keep the folder where it is: Chrome loads the extension from it. To update, download the new
-zip, replace the folder's contents, and click the reload arrow on the extension's card in
-`chrome://extensions`. (From a clone of this repository, pick the repository folder instead.)
-
-The **Karaoke** button in the top-right of the video opens the controls: vocal removal amount, mic
-on/off and volume, reverb, lyrics timing (±0.5 s), a band to hide lyrics printed in the video, and
-a lyrics search if the automatic match is wrong.
+Chrome installs extensions in one click only from the Chrome Web Store, so this takes the steps
+above. To update: download the new zip, replace the folder's contents, and click the reload arrow
+on the extension's card in `chrome://extensions`. (From a clone of this repository, load the
+repository folder instead.)
 
 Use wired headphones or speakers: Bluetooth adds a noticeable delay to your voice. Keep the mic
 away from the speakers to avoid howling.
 
-## Song queue
+## Singing
 
-- Every YouTube video page has a **+ Karaoke queue** button under the title. It adds the video to
-  the end of the queue, and clicking it again takes it out. **⏭ Play next** beside it puts the
-  video first instead. It works in any YouTube tab, so you can pick the
-  next songs in another tab while you sing in the karaoke tab.
-- Each video in the sidebar has a **+ Karaoke queue** button in its thumbnail's corner. Click it
-  to queue that video without leaving the page. Queued videos show **✓ In karaoke queue**, and
-  clicking it takes them out. Playlists and mixes (a stack of thumbnails) have no button.
-- The Karaoke panel lists the queue under **Up next**. Use ⏭ to play a song next, ↑ ↓ to reorder
-  and ✕ to remove a song. **Next song ▶** skips to the next song now.
-- **Random order** in the panel picks the next song at random from the queue each time a song
-  starts, so it can still be got ready while the current one plays.
-- When a song ends, the next one starts by itself. In AI mode it starts without the countdown: in
-  the current song's last seconds (as many as the AI looks ahead) its invisible copy has already
-  finished, so the next song's start goes through the AI then.
-- Getting songs ready ahead: once a song has played 10 s, the next song's video loads hidden and
-  muted and sits through its ad, and the lyrics of the first 10 queued songs are looked up.
-- In AI mode the next song's start is also separated ahead: its hidden copy plays its first
-  seconds muted (as its own audio stream: none of it is heard), and the AI separates that between
-  the current song's chunks. Then **Next song ▶** mid-song starts it at once, with no countdown:
-  the panel says "it starts at once, whenever you skip to it". This takes about half a minute
-  after the next song loads; skipping before then still shows the countdown.
-- The queue is kept in the extension's storage until you empty it.
+The **Karaoke** button in the top-right of the video opens the panel:
 
-### Phones (QR code)
+- **Vocal remover**: AI (default) or Classic, and how much of the singer's voice to keep.
+- **Microphone**: on/off, volume and reverb.
+- **Lyrics**: auto-sync, AI word timing, ±0.5 s fine-tuning (saved per video), a band to hide
+  lyrics printed in the video, and a lyrics search if the automatic match is wrong. With no lyrics
+  found, it can transcribe the singing instead.
+- **Duet singers (experimental)**, off by default: colours and labels each singer's lines (男 / 女 /
+  合 for Chinese, Japanese or Korean lyrics, M / F / Both for others). With it off, a bracketed part
+  sung at the same time as the line still shows as a line of its own and lights up as it's sung.
 
-People in the room can add songs from their phones, with nothing going through the internet:
+### AI mode (default)
 
-1. Once: set it up. In this folder, open `party` and double-click **Install phone queue.command**
-   (macOS), or run `npm run party:install` (macOS, Linux, Windows). It needs Node 18 or newer, and
-   lets Chrome start the phone queue's small server on this computer. Run it again if you move
-   this folder or Node.
-2. In the Karaoke panel, press **📱 Start phone queue**. The panel shows a QR code, and **Show QR
-   on the video** puts it big on the screen for the room. **Stop phone queue** (or closing Chrome)
-   stops it. (`npm run party` runs the same server in a terminal instead.)
-3. On a phone on the same Wi-Fi, scan it and type a name. Then search for a song and tap **Add**,
-   or paste a YouTube link (in the YouTube app: Share → Copy link). The song goes into the queue
-   within a couple of seconds.
-
-- Phones' songs take turns: everyone's first song before anyone's second. Songs queued on the
-  karaoke screen itself count as one more singer, and you can still reorder anything in the panel.
-- Phones have the karaoke screen's controls too: pause or play, skip to the next song, ⏭ play a
-  song next, ↑ ↓ reorder, ✕ remove, and Random order. Anyone with the room's QR code can use them.
-- The QR code holds the room's secret. It stays the same for 12 hours, so phones stay in when
-  the server restarts (`npm run party -- --new-room` starts a new one). Without it a phone can't
-  see or add anything, and only this computer's karaoke tab can collect the requests.
-- The server sends phones' searches to YouTube (reading its results page, no API key) and looks
-  up pasted videos' titles with YouTube's oEmbed. Phones load the results' thumbnails from YouTube.
-  Nothing else leaves your network.
-
-## AI mode (default)
-
-- Vocals are removed by an AI model (HT-Demucs, vocals) running on your Mac's graphics chip. The
-  first time, it downloads once (~87 MB, from Hugging Face) while the classic remover plays; the
-  panel shows the progress. Later starts take a few seconds.
-- The AI needs about 10 s of audio ahead of what you hear, so an invisible copy of the video plays
-  ~10 s ahead and feeds it. At the start and after you seek, the video waits behind a short
+- Vocals are removed by an AI model (HT-Demucs, vocals) on your computer's graphics chip. The first
+  time it downloads once (~87 MB, from Hugging Face) while the Classic remover plays; later starts
+  take a few seconds.
+- The AI needs about 10–16 s of sound ahead of what you hear, so an invisible copy of the video
+  plays that far ahead and feeds it. At the start and after you seek, the video waits behind a short
   countdown ("Getting the backing track ready… N"); pausing and resuming are instant.
-- **Auto-sync** shifts the lyrics to match when singing is actually heard; the panel shows
-  "listening…" then "locked +N s". The ±0.5 s buttons fine-tune on top. A locked shift is saved
-  per video.
-- If AI can't run (no WebGPU, download failed, too slow, or the video can't play embedded), it
-  falls back to Classic and says why in the panel. You can also pick Classic there.
+- **Auto-sync** shifts the lyrics to where the singing is heard: the panel shows "listening…" then
+  "locked +N s". A locked shift is saved per video.
+- If the AI can't run (no WebGPU, download failed, too slow, or the video can't play embedded), it
+  falls back to Classic and says why. Classic is center-cancel: it works on stereo mixes with a
+  centered vocal, keeps the bass, and leaves some vocal echo.
 - The model's weights are for personal/research use only (their license is unclear), so don't
   publish this extension with them.
 
-## Notes
+## Song queue
 
-- Duets: a bracketed part sung at the same time as the line shows as a line of its own and lights
-  up as it's sung. With **Duet singers (experimental)** on in the panel (off by default), each
-  singer's lines are also coloured and labelled where the singer changes: 男 / 女 / 合 for Chinese,
-  Japanese or Korean lyrics, M / F / Both for others. Lyrics that mark their singers ("男：") are
-  labelled from the marks; other duets are told apart by voice as they're heard, which isn't
-  reliable yet.
-- Vocal removal is the classic center-cancel method: it works on stereo mixes with a centered
-  vocal, keeps the bass, and leaves some vocal echo. Mono videos show a warning.
-- The vocal remover is swappable (`src/audio/engines/registry.js`). To try the buffered test
-  engine (1 s delay, proves an AI engine can slot in), run this in the extension's service-worker
-  console: `chrome.storage.local.set({ devEngine: 'classic-buffered-test' })`.
-  Remove it with `chrome.storage.local.remove('devEngine')`.
+- **Adding songs**:
+  - **+ Karaoke queue** under the title of any video page adds it to the end of the queue;
+    **⏭ Play next** puts it first.
+  - Each sidebar video has **+ Karaoke queue** in its thumbnail's corner, which queues it without
+    leaving the page (playlists and mixes don't).
+  - Any YouTube tab works, so you can pick songs in another tab while you sing.
+- **The panel's Up next**: ⏭ play next, ↑ ↓ reorder, ✕ remove, **Next song ▶** to skip, and
+  **Random order**.
+- **Between songs**: when a song ends, the next one starts by itself. In AI mode there's no
+  countdown, because the next song's start already went through the AI as the last one ended.
+- **Skipping mid-song**: once a song has played 10 s, the next song loads hidden and muted (its ad
+  plays out silently) and its lyrics are looked up. About half a minute later its start has been
+  separated too, and the panel says "it starts at once, whenever you skip to it". Skipping before
+  then shows the countdown.
+- The queue is kept until you empty it.
+
+### Phones (QR code)
+
+People in the room can add songs and use the controls from their phones, over your Wi-Fi only.
+
+1. **Once**: in the `youtube-karaoke` folder, open `party` and double-click
+   **Install phone queue.command** (macOS; if it says it's from an unidentified developer,
+   right-click it and choose **Open**). On Linux or Windows, run `npm run party:install` in the
+   folder. It needs [Node.js](https://nodejs.org) 18 or newer, and lets Chrome start the phone
+   queue's small server on this computer. Run it again if you move the folder or reinstall Node.
+2. In the Karaoke panel, press **📱 Start phone queue**. It shows a QR code, and **Show QR on the
+   video** puts it big on the screen. It stops with **Stop phone queue**, when karaoke is turned
+   off, or when Chrome closes. The first time, macOS may ask whether Node can accept incoming
+   connections: allow it.
+3. **On a phone** on the same Wi-Fi, scan the code and type a name. Search for a song and tap
+   **Add**, or paste a YouTube link (in the YouTube app: Share → Copy link).
+
+- **Taking turns**: phones' songs take turns, everyone's first song before anyone's second. Songs
+  queued on the karaoke screen count as one more singer, and the screen can still reorder anything.
+- **Controls**: phones get pause or play, skip, play next, reorder, remove and Random order. Anyone
+  with the room's QR code can use them.
+- **The room's secret**: it's in the QR code, and lasts 12 hours, so phones stay in when the server
+  restarts. Without it a phone can't see or add anything, and only this computer's karaoke tab
+  collects the requests.
+- **What leaves your network**: the server sends phones' searches to YouTube and looks up pasted
+  videos' titles there; phones load thumbnails from YouTube. Nothing else does.
+- **From a terminal instead**: `npm run party` runs the same server
+  (`npm run party -- --new-room` for a new QR code).
 
 ## Develop
 
-- `npm test` runs the unit tests (Node 25, no dependencies).
+- `npm test` runs the unit tests (Node 22 or newer, no dependencies).
 - `node scripts/check-manifest.mjs` checks that every file the manifest names exists.
-- `dev/ai-demo.html` runs the AI on a test mix (`dev/make-test-voice.sh` first) and reports speed and separation; it can also separate a song file you pick.
-- `dev/overlay-demo.html` drives the lyric overlay with a fake clock: serve the folder
-  (`python3 -m http.server 8737`) and open `http://127.0.0.1:8737/dev/overlay-demo.html`
-  (add `?t=13` to freeze at a time, `?words` for the word-timed sample).
+- Dev pages (serve the folder with `python3 -m http.server 8737`):
+  - `dev/overlay-demo.html` drives the lyric overlay and panel with a fake clock. Add `?t=13` to
+    freeze at a time, `?words` for word timing, `?queue`, `?party`, `?en` for an English duet.
+  - `dev/ai-demo.html` runs the AI on a test mix (`dev/make-test-voice.sh` first).
+  - `dev/qr-check.html` checks the QR encoder against the browser's own QR reader.
+- The vocal remover is swappable (`src/audio/engines/registry.js`). To try the buffered test engine,
+  run `chrome.storage.local.set({ devEngine: 'classic-buffered-test' })` in the extension's
+  service-worker console, and `chrome.storage.local.remove('devEngine')` to undo it.
 - Design: `docs/specs/`. Build plan: `docs/superpowers/plans/`.
-- Release: push a version tag (`git tag v0.2.0 && git push origin v0.2.0`). GitHub Actions runs the
+- Release: push a version tag (`git tag v0.4.0 && git push origin v0.4.0`). GitHub Actions runs the
   tests and attaches `youtube-karaoke.zip` (built by `scripts/package.sh`) to the release; the
   download button always gets the newest one.
 
 ## License
 
-MIT (see [LICENSE](LICENSE)). The bundled third-party code keeps its own licenses: ONNX Runtime
-Web and demucs-web (MIT), Transformers.js and OpenCC data (Apache-2.0), in `vendor/`. The AI models
+MIT (see [LICENSE](LICENSE)). The bundled third-party code keeps its own licenses: ONNX Runtime Web
+and demucs-web (MIT), Transformers.js and OpenCC data (Apache-2.0), in `vendor/`. The AI models
 aren't in this repository: the extension downloads them on first use, under their own terms.
