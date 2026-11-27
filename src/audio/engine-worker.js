@@ -74,6 +74,49 @@ function onPre(msg) {
   while (preJobs.length > PRE_KEEP) preJobs.shift();
 }
 
+/**
+ * What the lyrics timing hears of a chunk: its singing ('speech', if enough) and loudness ('envelope').
+ * `when` places it: a live chunk's contextTime (and the engine's delay), or a song start separated
+ * ahead's contentT0 (s into the song) and songId.
+ */
+function postAnalysis(out, when) {
+  if (out.speech) {
+    self.postMessage({
+      type: 'speech', audio: out.speech, rate: out.speechRate, span: out.speechSpan, voicedSec: out.speechVoicedSec,
+      durationSec: out.speech.length / out.speechRate, ...when,
+    }, [out.speech.buffer]);
+  }
+  if (out.envelope) {
+    self.postMessage({
+      type: 'envelope', frameSec: out.envelope.frameSec, values: Array.from(out.envelope.values),
+      // a duet's two singers: pitch (Hz), cleanness and tone colour (12 per frame), rounded
+      pitch: out.envelope.voice ? Array.from(out.envelope.voice.pitch, (v) => Math.round(v)) : null,
+      dip: out.envelope.voice ? Array.from(out.envelope.voice.dip, (v) => Math.round(v * 1000) / 1000) : null,
+      tone: out.envelope.voice ? Array.from(out.envelope.voice.tone, (v) => Math.round(v * 100) / 100) : null,
+      // and the overtones (two voices an octave apart)
+      lift: out.envelope.voice?.lift ? Array.from(out.envelope.voice.lift, (v) => Math.round(v * 100) / 100) : null,
+      shr: out.envelope.voice?.shr ? Array.from(out.envelope.voice.shr, (v) => Math.round(v * 100) / 100) : null,
+      ...when,
+    });
+  }
+}
+
+/**
+ * The lyrics timing for a song start separated ahead: the part its output starts with (the
+ * look-ahead, until its hidden copy's live chunks take over) heard as live chunks would be. Else
+ * the AI never hears the song's first lines (APT., skipped to: the first lines weren't timed, and
+ * the lyrics waited 13 s), as that part never passes through the live path.
+ */
+function analyzePre(pre, id, samples) {
+  if (!engine?.analyze) return;
+  const step = engine.chunkSize;
+  const end = Math.min(samples, pre.vocL.length);
+  for (let at = 0; at < end; at += step) {
+    const to = Math.min(at + step, end); // the live chunks carry on from there
+    postAnalysis(engine.analyze(pre.vocL.subarray(at, to), pre.vocR.subarray(at, to)), { contentT0: at / sampleRate, songId: id });
+  }
+}
+
 function onPrefill(msg) {
   const pre = preCache.get(msg.id);
   const D = engine ? engine.latencySamples + (engine.outputDelaySamples || 0) : 0;
@@ -87,6 +130,7 @@ function onPrefill(msg) {
     prefillWaits.set(msg.reqId, D / sampleRate);
     const copy = { left: pre.left.slice(), right: pre.right.slice(), vocL: pre.vocL.slice(), vocR: pre.vocR.slice(), strength: pre.strength };
     port.postMessage({ type: 'prefill', reqId: msg.reqId, ...copy, fadeAt, fadeLen }, [copy.left.buffer, copy.right.buffer, copy.vocL.buffer, copy.vocR.buffer]);
+    analyzePre(pre, msg.id, D);
   });
 }
 
@@ -150,27 +194,10 @@ function connect(p) {
         transfer.push(out.vocals.left.buffer, out.vocals.right.buffer);
       }
       p.postMessage(msg, transfer);
-      if (out.speech) {
-        self.postMessage({
-          type: 'speech', audio: out.speech, rate: out.speechRate, span: out.speechSpan, voicedSec: out.speechVoicedSec,
-          durationSec: out.speech.length / out.speechRate, contextTime: chunk.contextTime,
-          outputDelaySamples: engine.outputDelaySamples || 0, sampleRate,
-        }, [out.speech.buffer]);
-      }
-      if (out.envelope) {
-        self.postMessage({
-          type: 'envelope', frameSec: out.envelope.frameSec, values: Array.from(out.envelope.values),
-          // a duet's two singers: pitch (Hz), cleanness and tone colour (12 per frame), rounded
-          pitch: out.envelope.voice ? Array.from(out.envelope.voice.pitch, (v) => Math.round(v)) : null,
-          dip: out.envelope.voice ? Array.from(out.envelope.voice.dip, (v) => Math.round(v * 1000) / 1000) : null,
-          tone: out.envelope.voice ? Array.from(out.envelope.voice.tone, (v) => Math.round(v * 100) / 100) : null,
-          // and the overtones (two voices an octave apart)
-          lift: out.envelope.voice?.lift ? Array.from(out.envelope.voice.lift, (v) => Math.round(v * 100) / 100) : null,
-          shr: out.envelope.voice?.shr ? Array.from(out.envelope.voice.shr, (v) => Math.round(v * 100) / 100) : null,
-          contextTime: chunk.contextTime, inputStart: chunk.inputStart,
-          outputDelaySamples: engine.outputDelaySamples || 0, sampleRate,
-        });
-      }
+      postAnalysis(out, {
+        contextTime: chunk.contextTime, inputStart: chunk.inputStart,
+        outputDelaySamples: engine.outputDelaySamples || 0, sampleRate,
+      });
     }).catch((err) => {
       console.error('engine chunk failed', err);
       self.postMessage({ type: 'failed', reason: String(err && err.message || err) });

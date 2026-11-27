@@ -590,17 +590,56 @@ const aiActive = () => !!st.lookahead?.active;
 
 // ---------- auto-sync ----------
 
-function onVocalActivity(msg) {
-  if (!st.autoSync || !aiActive()) return;
+// A song start separated ahead (an instant skip from the queue) is heard before that song's lyrics
+// are loaded, and placed by its time in the song: kept for it, and given to its auto-sync and
+// timing model once they exist. Else the AI never heard the first lines (APT.: not timed, and the
+// lyrics waited 13 s).
+const preHeard = { id: null, vocal: [], emis: [] };
+
+function keepPreHeard(msg, kind) {
+  if (preHeard.id !== msg.songId) Object.assign(preHeard, { id: msg.songId, vocal: [], emis: [] });
+  preHeard[kind].push(msg);
+  givePreHeard();
+}
+
+function givePreHeard() {
+  if (!preHeard.id || preHeard.id !== st.videoId) return;
+  if (st.autoSync && preHeard.vocal.length) {
+    for (const msg of preHeard.vocal.splice(0)) {
+      const frames = vocalFrames(msg, (i) => msg.contentT0 + i * msg.frameSec);
+      st.autoSync.add(frames);
+      if (msg.pitch) pitch.add(frames);
+    }
+  }
+  if (st.live && preHeard.emis.length) {
+    for (const msg of preHeard.emis.splice(0)) {
+      if (st.emisCount++ < 5) aiEvents.add(videoNow(), 'emis', msg.contentT0, msg.contentT0 + msg.T * msg.frameSec, 'ahead');
+      const emissions = { t0: msg.contentT0, frameSec: msg.frameSec, T: msg.T, V: msg.V, data: msg.data };
+      st.live.addEmissions(emissions);
+      st.liveAlt?.addEmissions(emissions);
+    }
+    runLiveTiming();
+  }
+}
+
+/** A loudness message's frames, each at the video time `at(i)` gives (skipped where that's null). */
+function vocalFrames(msg, at) {
   const frames = [];
   for (let i = 0; i < msg.values.length; i++) {
-    const t = st.lookahead.contentTimeAt(msg.epochMs + i * msg.frameSec * 1000);
+    const t = at(i);
     if (t !== null) {
       const hz = msg.pitch?.[i] || 0;
       frames.push({ t, v: msg.values[i], hz, dip: msg.dip?.[i] ?? (hz > 0 ? 0 : 1), tone: hz > 0 && msg.tone ? msg.tone.slice(i * 12, i * 12 + 12) : null,
         lift: hz > 0 && msg.lift ? msg.lift[i] : null, shr: hz > 0 && msg.shr ? msg.shr[i] : null });
     }
   }
+  return frames;
+}
+
+function onVocalActivity(msg) {
+  if (msg.contentT0 != null) { keepPreHeard(msg, 'vocal'); return; }
+  if (!st.autoSync || !aiActive()) return;
+  const frames = vocalFrames(msg, (i) => st.lookahead.contentTimeAt(msg.epochMs + i * msg.frameSec * 1000));
   st.autoSync.add(frames);
   if (msg.pitch) pitch.add(frames);
 }
@@ -793,6 +832,7 @@ function raceReadings(hint) {
 
 /** The timing model's letter probabilities for one chunk: placed in video time. */
 function onEmissions(msg) {
+  if (msg.contentT0 != null) { keepPreHeard(msg, 'emis'); return; }
   if (!aiActive()) return;
   const dur = msg.T * msg.frameSec;
   const t1 = st.lookahead.contentTimeAt(msg.epochMs);
@@ -1316,6 +1356,7 @@ function applyLyrics(res, mayNotMatch, title = getVideoTitle()) {
       if (st.lines !== lines) return;
       Object.assign(st, { live: t.live, liveAlt: t.alt, liveReading: t.reading, liveAltReading: t.altReading });
       aiEvents.add(videoNow(), 'reading', t.reading, t.altReading);
+      givePreHeard(); // the song's start, if separated ahead
     });
   }
   st.track = track || null;
@@ -1323,6 +1364,7 @@ function applyLyrics(res, mayNotMatch, title = getVideoTitle()) {
   const wordTimed = lines.some((l) => l.words);
   st.overlay.setSchedule(lines.length ? scheduleOf(lines) : null);
   st.autoSync = lines.length ? new AutoSync(lines) : null;
+  givePreHeard(); // the song's start, if separated ahead
   st.autoOffset = typeof res?.autoOffset === 'number' ? res.autoOffset : null; // saved from an earlier lock
   st.savedAutoOffset = st.autoOffset;
   st.savedAutoBy = res?.autoBy ?? null;

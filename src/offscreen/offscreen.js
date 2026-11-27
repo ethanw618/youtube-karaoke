@@ -199,6 +199,9 @@ function preloadAi(s) {
       failAi(s, msg.reason, msg.probe);
     } else if (msg.type === 'envelope') {
       sendEnvelope(s, msg);
+    } else if (msg.type === 'speech' && msg.contentT0 != null) {
+      // a song start separated ahead: for the lyrics timing only (its time in the song goes along)
+      if (s.al.wanted) queueAlign(s, msg);
     } else if (msg.type === 'speech') {
       // the transcriber needs more singing than lyrics timing does (see engines/ai.js)
       const forAsr = (msg.voicedSec ?? Infinity) >= ASR_MIN_VOICED_SEC;
@@ -371,8 +374,9 @@ function chunkEpochMs(s, msg) {
 }
 
 function sendEnvelope(s, msg) {
-  const epochMs = chunkEpochMs(s, msg);
-  chrome.runtime.sendMessage({ type: M.VOCAL_ACTIVITY, epochMs, frameSec: msg.frameSec, values: msg.values, pitch: msg.pitch, dip: msg.dip, tone: msg.tone, lift: msg.lift, shr: msg.shr })
+  // a song start separated ahead is placed by its time in the song (and which song), not a clock
+  const when = msg.contentT0 != null ? { contentT0: msg.contentT0, songId: msg.songId } : { epochMs: chunkEpochMs(s, msg) };
+  chrome.runtime.sendMessage({ type: M.VOCAL_ACTIVITY, ...when, frameSec: msg.frameSec, values: msg.values, pitch: msg.pitch, dip: msg.dip, tone: msg.tone, lift: msg.lift, shr: msg.shr })
     .catch(() => {});
 }
 
@@ -616,13 +620,15 @@ function startAligner(s) {
     else if (msg.type === 'emissions') {
       if (!s.al.busy || s.al.busy.id !== msg.id) return; // timed out earlier
       clearTimeout(s.al.timer);
+      const job = s.al.busy;
       s.al.busy = null;
       if (msg.error) {
         if (++s.al.errors >= AL_MAX_ERRORS) { stopAligner(s, msg.error); return; }
       } else {
         s.al.errors = 0;
+        const when = job.contentT0 != null ? { contentT0: job.contentT0, songId: job.songId } : { epochMs: msg.epochMs };
         chrome.runtime.sendMessage({
-          type: M.EMISSIONS, epochMs: msg.epochMs, frameSec: msg.frameSec, T: msg.T, V: msg.V, data: Array.from(msg.data),
+          type: M.EMISSIONS, ...when, frameSec: msg.frameSec, T: msg.T, V: msg.V, data: Array.from(msg.data),
         }).catch(() => {});
       }
       pumpAlign(s);
@@ -681,7 +687,8 @@ function stopPrints(s) {
 /** Chunks wait in order (dropping one leaves a gap in the timing); the oldest go first when behind. */
 function queueAlign(s, msg) {
   if (s.al.state === 'failed' || performance.now() < s.asr.pausedUntil) return;
-  s.al.queue.push({ id: s.al.nextId++, audio: msg.audio, rate: msg.rate, epochMs: chunkEpochMs(s, msg) });
+  const when = msg.contentT0 != null ? { contentT0: msg.contentT0, songId: msg.songId } : { epochMs: chunkEpochMs(s, msg) };
+  s.al.queue.push({ id: s.al.nextId++, audio: msg.audio, rate: msg.rate, ...when });
   while (s.al.queue.length > AL_QUEUE) s.al.queue.shift();
   pumpAlign(s);
 }

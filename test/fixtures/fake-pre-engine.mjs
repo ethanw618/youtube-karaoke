@@ -12,6 +12,12 @@ export async function createEngine({ sampleRate }) {
     sampleRate,
     reset() { seg = make(); },
     preSeparator() { const s = make(); return { stride: s.stride, overlap, step: (l, r) => s.processStride(l, r) }; },
+    // what the lyrics timing hears: the vocals' mean level per 100-sample frame, and the singing itself
+    analyze(vocL) {
+      const values = [];
+      for (let f = 0; f + 100 <= vocL.length; f += 100) values.push(vocL.subarray(f, f + 100).reduce((a, b) => a + b, 0) / 100);
+      return { envelope: { frameSec: 0.1, values }, speech: vocL.slice(), speechRate: sampleRate, speechSpan: null, speechVoicedSec: values.length * 0.1 };
+    },
     async processChunk({ left, right }) {
       const { mixL, mixR, vocL, vocR } = await seg.processStride(left, right);
       return { left: mixL.map((x, i) => x - vocL[i]), right: mixR.map((x, i) => x - vocR[i]) };

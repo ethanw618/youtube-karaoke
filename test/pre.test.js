@@ -33,9 +33,10 @@ async function startWorker() {
   return { worker, said, until };
 }
 
-test("a queued song's start is separated between live chunks, then prefills the worklet", async () => {
-  const { worker, until } = await startWorker();
+test("a queued song's start is separated between live chunks, then prefills the worklet", async (t) => {
+  const { worker, said, until } = await startWorker();
   const ch = new MessageChannel();
+  t.after(() => { ch.port1.close(); ch.port2.close(); }); // a failure mustn't leave the test hanging
   const toWorklet = [];
   ch.port2.on('message', (m) => toWorklet.push(m));
   worker.onmessage({ data: { type: 'connect' }, ports: [ch.port1] });
@@ -72,6 +73,12 @@ test("a queued song's start is separated between live chunks, then prefills the 
   const done = await until((m) => m.reqId === 3);
   assert.equal(done.ok, true);
   assert.equal(done.startSec, 0.6); // where the song's hidden copy carries on from
+  // and the lyrics timing hears that start, placed by its time in the song (the live chunks carry
+  // on from 0.6 s): chunks from 0, 0.3 s
+  const heard = (type) => said.filter((m) => m.type === type && m.songId === 'aaaaaaaaaaa');
+  assert.deepEqual(heard('envelope').map((m) => m.contentT0), [0, 0.3]);
+  assert.deepEqual(heard('speech').map((m) => [m.contentT0, m.audio.length]), [[0, 300], [0.3, 300]]);
+  assert.ok(Math.abs(heard('envelope')[0].values[1] - (150.5 / 2000) / 2) < 1e-6); // vocals 100–199: song / 2, mean
 
   // a song never captured: no prefill
   ask({ type: 'prefill', id: 'bbbbbbbbbbb', reqId: 4 });

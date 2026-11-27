@@ -100,26 +100,39 @@ export async function createEngine({ sampleRate, extraLatencySec = 0, onProgress
         outL[i] = mixL[i] - s * vocL[i];
         outR[i] = mixR[i] - s * vocR[i];
       }
-      const values = rmsEnvelope(vocL, vocR, frameSamples);
-      const voiced = [];
-      values.forEach((v, i) => { if (v > VOICED_RMS) voiced.push(i); });
-      let speech = null, speechSpan = null;
-      const speechVoicedSec = voiced.length * ENVELOPE_FRAME_SEC;
-      if (voiced.length * ENVELOPE_FRAME_SEC >= MIN_VOICED_SEC) {
-        // mono at the engine rate; the transcriber resamples, keeping that work off the audio path
-        speech = new Float32Array(stride);
-        for (let i = 0; i < stride; i++) speech[i] = (vocL[i] + vocR[i]) / 2;
-        // where in the chunk the singing is: anchors use its middle, not the chunk's
-        speechSpan = { from: voiced[0] * ENVELOPE_FRAME_SEC, to: (voiced[voiced.length - 1] + 1) * ENVELOPE_FRAME_SEC };
-      }
       return {
         left: outL, right: outR,
         // copies: the segmenter may reuse its buffers, and these are transferred to the audio thread
         vocals: { left: vocL.slice(0, stride), right: vocR.slice(0, stride), strength: s },
-        // pitch per frame too: tells a duet's two singers apart (lyrics/voices.js)
-        envelope: { frameSec: ENVELOPE_FRAME_SEC, values, voice: voiceFrames(vocL, vocR, frameSamples, sampleRate) },
-        speech, speechRate: sampleRate, speechSpan, speechVoicedSec, // separated vocals, or null
+        ...analyze(vocL, vocR),
       };
     },
+    /**
+     * What the lyrics timing hears of a stretch of separated vocals (a stride's worth): their
+     * loudness and pitch per frame, and the singing itself if there's enough of it. For live
+     * chunks, and a queued song's start separated ahead (engine-worker.js prefill).
+     */
+    analyze,
   };
+
+  function analyze(vocL, vocR) {
+    const n = vocL.length;
+    const values = rmsEnvelope(vocL, vocR, frameSamples);
+    const voiced = [];
+    values.forEach((v, i) => { if (v > VOICED_RMS) voiced.push(i); });
+    let speech = null, speechSpan = null;
+    const speechVoicedSec = voiced.length * ENVELOPE_FRAME_SEC;
+    if (voiced.length * ENVELOPE_FRAME_SEC >= MIN_VOICED_SEC) {
+      // mono at the engine rate; the transcriber resamples, keeping that work off the audio path
+      speech = new Float32Array(n);
+      for (let i = 0; i < n; i++) speech[i] = (vocL[i] + vocR[i]) / 2;
+      // where in the chunk the singing is: anchors use its middle, not the chunk's
+      speechSpan = { from: voiced[0] * ENVELOPE_FRAME_SEC, to: (voiced[voiced.length - 1] + 1) * ENVELOPE_FRAME_SEC };
+    }
+    return {
+      // pitch per frame too: tells a duet's two singers apart (lyrics/voices.js)
+      envelope: { frameSec: ENVELOPE_FRAME_SEC, values, voice: voiceFrames(vocL, vocR, frameSamples, sampleRate) },
+      speech, speechRate: sampleRate, speechSpan, speechVoicedSec, // separated vocals, or null
+    };
+  }
 }
