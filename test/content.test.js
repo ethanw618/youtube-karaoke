@@ -78,9 +78,9 @@ test("a loudness lock far from the AI's timed line doesn't move the lyrics", () 
   // made-up: the AI timed one line at −1.2, loudness locked 19 s away on an intro the lyrics leave out
   const far = { state: 'locked', offset: -20.2 };
   assert.deepEqual(syncEstimate(far, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1, aiLastShift: -1.2 }), { state: 'listening', offset: null });
-  // one that agrees with it still does, and so does any lock before the AI times a line
+  // one that agrees with it does, at the AI line's exact shift; any lock before the AI times a line too
   const near = { state: 'locked', offset: -0.7 };
-  assert.deepEqual(syncEstimate(near, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1, aiLastShift: -1.2 }), near);
+  assert.deepEqual(syncEstimate(near, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1, aiLastShift: -1.2 }), { state: 'locked', offset: -1.2 });
   assert.deepEqual(syncEstimate(far, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 0, aiLastShift: null }), far);
 });
 
@@ -104,4 +104,13 @@ test("the hidden look-ahead copies go in the page's body, not the player YouTube
   globalThis.document = { body };
   try { assert.equal(hiddenHost(player), body); } finally { globalThis.document = saved; }
   assert.equal(hiddenHost(player), saved?.body ?? player);
+});
+
+test("a line the AI timed near loudness's shift gives the exact shift at once", () => {
+  // Good-bye Baby (made-up numbers alike): loudness locked 2.8 s early on singing the lyrics leave out
+  const ai = { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1, aiLastShift: 89.62 };
+  assert.deepEqual(syncEstimate({ state: 'locked', offset: 86.7 }, ai), { state: 'locked', offset: 89.62 });
+  assert.deepEqual(syncEstimate({ state: 'tentative', offset: 87 }, ai), { state: 'locked', offset: 89.62 });
+  // far apart, neither moves the lyrics (as before)
+  assert.deepEqual(syncEstimate({ state: 'tentative', offset: 60 }, ai), { state: 'listening', offset: null });
 });

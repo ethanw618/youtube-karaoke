@@ -43,6 +43,11 @@ export function plausibleShifts(videoDur, trackDur) {
 export function syncEstimate(r, { aiOn, aiShift, aiHeardSec, aiTimed, aiLastShift = null }) {
   if (aiOn && aiShift !== null) return { ...r, state: 'locked', offset: Math.round(aiShift * 100) / 100 };
   if (aiOn && aiHeardSec < AI_FALLBACK_SEC) return { ...r, state: 'listening', offset: null };
+  // a line the AI timed close to where loudness put the song: the two agree, and the AI's is exact
+  // (Good-bye Baby: loudness locked 2.8 s early on singing the lyrics leave out; the AI's first line
+  // had the shift right 6 s before a second line agreed with it)
+  if (aiOn && aiTimed > 0 && r.offset !== null && aiLastShift !== null &&
+    Math.abs(r.offset - aiLastShift) <= AI_DISAGREE_SEC) return { ...r, state: 'locked', offset: Math.round(aiLastShift * 100) / 100 };
   if (aiOn && aiTimed > 0 && r.state === 'tentative') return { ...r, state: 'listening', offset: null };
   if (aiOn && aiTimed > 0 && r.offset !== null && aiLastShift !== null &&
     Math.abs(r.offset - aiLastShift) > AI_DISAGREE_SEC) return { ...r, state: 'listening', offset: null };
