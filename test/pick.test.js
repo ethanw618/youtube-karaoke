@@ -89,3 +89,20 @@ test('a song name is found in a title as whole words, brackets aside', () => {
   assert.equal(nameInTitle('Other Song', "Some Group 'Hey!' MV"), 0);
   assert.equal(nameInTitle('(Intro)', 'anything'), 0);
 });
+
+test("among songs the title names: the artist it names, then lyrics in its script, then the length", () => {
+  // made-up results for a Korean MV titled "그룹 Group 'Shine' MV (KOR Ver.)", 240 s
+  const t = (id, trackName, artistName, duration, lyrics) => ({ id, trackName, artistName, duration, syncedLyrics: lyrics });
+  const ko = '[00:01.00]반짝이는 밤하늘 아래 우리 함께 노래해', en = '[00:01.00]Under the shining sky we sing', ja = '[00:01.00]かがやくよぞらのしたでうたおう';
+  const title = "그룹 Group 'Shine' MV (KOR Ver.)";
+  const results = [
+    t(1, 'Shine', 'Someone Else', 239, en), // another artist's song of that name, closest in length
+    t(2, 'Shine (Japanese Ver.)', '그룹 (Group)', 236, ja),
+    t(3, 'Shine', 'Group', 231, en), // the English version, under the same name
+    t(4, 'Shine', '그룹 (Group)', 230, ko),
+  ];
+  assert.equal(pickResult(results, 240, { title }).result.id, 4);
+  // a video a rounding shorter than the song still fits (and fits better than none)
+  assert.deepEqual(pickResult([t(5, 'Shine', 'Group', 320, ko), t(6, 'Shine', 'Group', 227, ko)], 319.96, { title }),
+    { result: { id: 5, trackName: 'Shine', artistName: 'Group', duration: 320, syncedLyrics: ko }, mayNotMatch: false });
+});
