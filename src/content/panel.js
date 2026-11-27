@@ -8,7 +8,8 @@ export class Panel {
    * @param {{ onParams(p: object): void, onOffset(d: number|'reset'): void, onSearch(q: string): void,
    *           onChoose(id: number): void, onBand(on: boolean): void, onOpenSetup(): void,
    *           onEngine(engine: 'ai'|'classic'): void, onAutoSync(enabled: boolean): void,
-   *           onTranscription(on: boolean): void, onDismissMismatch(): void }} handlers
+   *           onTranscription(on: boolean): void, onDismissMismatch(): void,
+   *           onNext(): void, onQueueMove(id: string, delta: number): void, onQueueRemove(id: string): void }} handlers
    */
   constructor(playerEl, handlers) {
     this.h = handlers;
@@ -17,6 +18,12 @@ export class Panel {
     this.root.innerHTML = `
       <button class="kk-toggle" type="button" aria-expanded="false">Karaoke</button>
       <div class="kk-body">
+        <div class="kk-queue">
+          <div class="kk-row kk-queue-head"><span>Up next</span>
+            <button type="button" class="kk-next" title="Skip to the next song in the queue">Next song ▶</button></div>
+          <ol class="kk-queue-list"></ol>
+          <div class="kk-queue-note"></div>
+        </div>
         <label class="kk-row">Vocal remover
           <select class="kk-engine"><option value="ai">AI</option><option value="classic">Classic</option></select></label>
         <div class="kk-engine-status"></div>
@@ -99,6 +106,14 @@ export class Panel {
     this.#q('.kk-use-transcription').addEventListener('click', () => this.h.onTranscription?.(true));
     this.#q('.kk-back-lyrics').addEventListener('click', () => this.h.onTranscription?.(false));
     this.#q('.kk-no-transcription').addEventListener('click', () => this.h.onDismissMismatch?.());
+    this.#q('.kk-next').addEventListener('click', () => this.h.onNext?.());
+    this.#q('.kk-queue-list').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-act]');
+      const id = b?.closest('li')?.dataset.id;
+      if (!id) return;
+      if (b.dataset.act === 'remove') this.h.onQueueRemove?.(id);
+      else this.h.onQueueMove?.(id, b.dataset.act === 'up' ? -1 : 1);
+    });
     this.#q('.kk-search').addEventListener('submit', (e) => {
       e.preventDefault();
       const q = this.#q('.kk-search input').value.trim();
@@ -234,6 +249,41 @@ export class Panel {
     if (noLyrics) lines.push('No lyrics found — try searching');
     if (mayNotMatch) lines.push('Lyrics may not match this video');
     this.#q('.kk-status').textContent = lines.join('\n');
+  }
+
+  /**
+   * The song queue. ready: the first song's hidden copy is loaded, so it starts with no wait.
+   * @param {Array<{ id: string, title: string }>} songs
+   */
+  setQueue(songs, { ready = false } = {}) {
+    const list = this.#q('.kk-queue-list');
+    this.#q('.kk-next').disabled = songs.length === 0;
+    this.#q('.kk-queue-note').textContent = songs.length === 0
+      ? 'Queue songs with the "+ Karaoke queue" button under any video (another tab works too)'
+      : ready ? 'Next song ready: it starts as soon as this one ends' : '';
+    const btn = (act, text, label, disabled) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.act = act;
+      b.textContent = text;
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      b.disabled = disabled;
+      return b;
+    };
+    list.replaceChildren(...songs.map((song, i) => {
+      const li = document.createElement('li');
+      li.dataset.id = song.id;
+      const name = document.createElement('span');
+      name.className = 'kk-queue-title';
+      name.textContent = song.title || song.id;
+      const row = document.createElement('div');
+      row.className = 'kk-queue-row';
+      row.append(name, btn('up', '↑', 'Move up', i === 0), btn('down', '↓', 'Move down', i === songs.length - 1),
+        btn('remove', '✕', 'Remove from the queue', false));
+      li.append(row);
+      return li;
+    }));
   }
 
   /** @param {Array<{ id: number, trackName: string, artistName: string, duration: number }>|null} tracks */

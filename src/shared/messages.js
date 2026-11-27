@@ -40,6 +40,9 @@ export const OFFSET_SET = 'offset:set'; // { videoId, offset, base } (base: auto
 export const STATE_GET = 'state:get'; // {} → { on, params, status } for the asking tab
 export const OPEN_SETUP = 'setup:open'; // {} opens the mic setup page
 export const AUDIO_CONTROL = 'audio:control'; // { op, value } → relayed as OFFSCREEN_CONTROL
+// the song queue: go to the next song in this tab, in-page (YouTube's own navigation, so the player
+// and the next song's loaded hidden copy stay), or with a full page load if that didn't happen
+export const QUEUE_PLAY = 'queue:play'; // { videoId, full? } → true if started
 export const AUTO_OFFSET_SET = 'offset:auto'; // { videoId, autoOffset } → { offset } (manual offset, dropped if it no longer applies)
 
 // service worker → content script: is a (live) content script in this tab?

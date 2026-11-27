@@ -137,6 +137,32 @@
 .kk-status:empty, .kk-track:empty, .kk-results:empty, .kk-transcribe-note:empty { display: none; }
 .kk-panel [hidden] { display: none !important; }
 .kk-transcribe { display: flex; flex-direction: column; gap: 4px; }
+
+/* Song queue (panel) */
+.kk-queue { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid #3a4255; }
+.kk-queue-head { justify-content: space-between; font-weight: 600; }
+.kk-panel button:disabled { opacity: 0.4; cursor: default; }
+.kk-queue-list { margin: 0; padding: 0 0 0 1.4em; display: flex; flex-direction: column; gap: 3px; }
+.kk-queue-row { display: flex; align-items: center; gap: 3px; }
+.kk-queue-list li::marker { color: #a3a9b6; }
+.kk-queue-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kk-queue-list button { padding: 0 6px; }
+.kk-queue-note { color: #a3a9b6; font-size: 12px; }
+.kk-queue-note:empty, .kk-queue-list:empty { display: none; }
+
+/* "+ Karaoke queue" under the video title on watch pages */
+.kk-queue-button {
+  margin: 6px 0 2px;
+  padding: 4px 12px;
+  border-radius: 16px;
+  border: 1px solid #2f8fff;
+  background: transparent;
+  color: #2f8fff;
+  font: 500 14px/1.4 Roboto, system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+.kk-queue-button:hover { background: rgba(47, 143, 255, 0.12); }
+.kk-queue-button.kk-queued { background: #2f8fff; color: #ffffff; }
 .kk-transcribe-note { color: #ffcf6b; }
 
 /* Hidden look-ahead player: must stay rendered (not display:none) so Chrome keeps it playing. */
