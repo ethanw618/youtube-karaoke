@@ -285,6 +285,10 @@ const HANDLERS = {
     return { lrc: track.syncedLyrics, lyricsfile: track.lyricsfile || null, track: brief(track) };
   },
 
+  [M.PRE_AUDIO](msg) { return toOffscreen({ ...msg, type: M.OFFSCREEN_PRE, op: 'audio' }); },
+  [M.PRE_STATUS](msg) { return toOffscreen({ ...msg, type: M.OFFSCREEN_PRE, op: 'status' }); },
+  [M.PRE_PREFILL](msg) { return toOffscreen({ ...msg, type: M.OFFSCREEN_PRE, op: 'prefill' }); },
+
   async [M.PARTY_SYNC]({ queue, now, shuffle, paused }) {
     try {
       const r = await fetch(`http://127.0.0.1:${PARTY_PORT}/host/sync`, {

@@ -12,11 +12,17 @@ import { makeImpulse } from '../audio/reverb.js';
 import { MIC_CONSTRAINTS, micLevel, softClipCurve } from '../audio/mic.js';
 import { underrunWatch } from '../audio/underrun-watch.js';
 import { failReason } from '../audio/ai/fail-reason.js';
+import { decodePcm16 } from '../shared/pcm.js';
 
 let session = null;
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target !== 'offscreen') return;
+  if (msg.type === M.OFFSCREEN_PRE) {
+    if (!session) { sendResponse(null); return; }
+    onPre(session, msg).then(sendResponse, () => sendResponse(null));
+    return true;
+  }
   if (msg.type === M.OFFSCREEN_START) start(msg).catch(fail);
   else if (msg.type === M.OFFSCREEN_STOP) stop();
   else if (!session) return;
@@ -172,6 +178,9 @@ function preloadAi(s) {
       if (s.al.wanted) startAligner(s);
       if (s.pr.wanted) startPrints(s);
       sendStatus();
+    } else if (msg.type === 'pre-status' || msg.type === 'prefilled') {
+      s.ai.asks?.get(msg.reqId)?.(msg);
+      s.ai.asks?.delete(msg.reqId);
     } else if (msg.type === 'failed') {
       failAi(s, msg.reason, msg.probe);
     } else if (msg.type === 'envelope') {
@@ -227,6 +236,54 @@ async function probePageGpu() {
   } catch (e) {
     return `page: requestAdapter threw ${e && e.message}`;
   }
+}
+
+// ---------- a queued song's start, separated ahead (engine-worker.js 'pre') ----------
+
+const PRE_ASK_MS = 3000;
+
+/** Asks the AI worker; resolves with its answer, or null. */
+function askAi(s, msg) {
+  const w = s.ai.worker;
+  if (!w || s.ai.state !== 'ready') return Promise.resolve(null);
+  s.ai.asks ??= new Map();
+  s.ai.nextAsk = (s.ai.nextAsk || 0) + 1;
+  const reqId = s.ai.nextAsk;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { s.ai.asks.delete(reqId); resolve(null); }, PRE_ASK_MS);
+    s.ai.asks.set(reqId, (m) => { clearTimeout(t); resolve(m); });
+    w.postMessage({ ...msg, reqId });
+  });
+}
+
+async function onPre(s, msg) {
+  if (msg.op === 'audio') {
+    // the parts of one song's start; to the AI worker once all are here
+    s.preParts ??= new Map();
+    const got = s.preParts.get(msg.id) || { count: msg.count, rate: msg.rate, l: [], r: [] };
+    got.l[msg.seq] = decodePcm16(msg.l);
+    got.r[msg.seq] = decodePcm16(msg.r);
+    s.preParts.set(msg.id, got);
+    if (got.l.filter(Boolean).length < got.count) return true;
+    s.preParts.delete(msg.id);
+    const join = (parts) => {
+      const out = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+      let at = 0;
+      for (const p of parts) { out.set(p, at); at += p.length; }
+      return out;
+    };
+    const left = join(got.l), right = join(got.r);
+    if (s.ai.state !== 'ready' || !s.ai.worker) return false;
+    s.ai.worker.postMessage({ type: 'pre', id: msg.id, left, right, rate: got.rate }, [left.buffer, right.buffer]);
+    return true;
+  }
+  if (msg.op === 'status') return !!(await askAi(s, { type: 'pre-status', id: msg.id }))?.ready;
+  if (msg.op === 'prefill') {
+    if (s.engineId !== 'ai') return { ok: false };
+    const r = await askAi(s, { type: 'prefill', id: msg.id });
+    return r?.ok ? { ok: true, startSec: r.startSec } : { ok: false };
+  }
+  return null;
 }
 
 function control(op, value) {

@@ -51,6 +51,14 @@ class EngineHost extends AudioWorkletProcessor {
         this.port.postMessage({ type: 'latency', latencySamples: msg.latencySamples + (msg.outputDelaySamples || 0) });
       } else if (msg.type === 'out' && this.bridge) {
         this.bridge.receiveOutput(msg, msg.generation); // left/right, and vocals if the engine sends them
+      } else if (msg.type === 'prefill' && this.bridge) {
+        // skipping to a queued song whose start was separated ahead: held (silent) until its page
+        // plays it; then that start plays at once, and the live output carries on from it
+        this.held = true;
+        this.bridge.setHold(true);
+        this.bridge.prefill(msg, { fadeAt: msg.fadeAt, fadeLen: msg.fadeLen });
+        this.lastUnderruns = this.bridge.underruns;
+        port.postMessage({ type: 'prefilled' });
       }
     };
   }

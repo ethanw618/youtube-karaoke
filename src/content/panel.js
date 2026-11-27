@@ -292,12 +292,15 @@ export class Panel {
     show.textContent = shown ? 'Hide QR on the video' : 'Show QR on the video';
   }
 
-  setQueue(songs, { ready = false } = {}) {
+  /** @param {{ ready?: boolean, instant?: boolean }} o ready: the next song is loaded; instant:
+   *   its start is separated too, so skipping to it starts it at once */
+  setQueue(songs, { ready = false, instant = false } = {}) {
     const list = this.#q('.kk-queue-list');
     this.#q('.kk-next').disabled = songs.length === 0;
     this.#q('.kk-queue-note').textContent = songs.length === 0
       ? 'Queue songs with the "+ Karaoke queue" button under any video (another tab works too)'
-      : ready ? 'Next song ready: it starts as soon as this one ends' : '';
+      : instant ? 'Next song ready: it starts at once, whenever you skip to it'
+        : ready ? 'Next song ready: it starts as soon as this one ends' : '';
     const btn = (act, text, label, disabled) => {
       const b = document.createElement('button');
       b.type = 'button';

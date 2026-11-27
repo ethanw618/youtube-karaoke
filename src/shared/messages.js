@@ -12,6 +12,8 @@ export const OFFSCREEN_PASSTHROUGH = 'offscreen:passthrough'; // { on }
 //     | 'language' (Whisper language) | 'transcribe' (boolean: lyrics loaded and auto-sync on)
 //     | 'voices' (boolean: a duet whose lyrics don't say who sings: voice prints wanted)
 export const OFFSCREEN_CONTROL = 'offscreen:control'; // { op, value }
+// a queued song's start, separated ahead (engine-worker.js 'pre'): { op: 'audio'|'status'|'prefill', … }
+export const OFFSCREEN_PRE = 'offscreen:pre';
 
 // offscreen → service worker
 // { latencySeconds, mono, micError, error, engine, engineState, progress, failReason, underruns }
@@ -40,6 +42,11 @@ export const OFFSET_SET = 'offset:set'; // { videoId, offset, base } (base: auto
 export const STATE_GET = 'state:get'; // {} → { on, params, status } for the asking tab
 export const OPEN_SETUP = 'setup:open'; // {} opens the mic setup page
 export const AUDIO_CONTROL = 'audio:control'; // { op, value } → relayed as OFFSCREEN_CONTROL
+// skipping to a queued song without the look-ahead wait: its start, captured while muted, is
+// separated ahead of time (all on this computer), then starts the output when it's skipped to
+export const PRE_AUDIO = 'pre:audio'; // { id, seq, count, rate, l, r } (base64 16-bit PCM, in parts) → true
+export const PRE_STATUS = 'pre:status'; // { id } → true once separated
+export const PRE_PREFILL = 'pre:prefill'; // { id } → { ok, startSec } (output held, starting with it)
 export const AUTO_OFFSET_SET = 'offset:auto'; // { videoId, autoOffset, by: 'ai'|'loudness' } → { offset } (manual offset, dropped if it no longer applies)
 // the song queue: go to the next song in this tab, in-page (YouTube's own navigation, so the player
 // and the next song's loaded hidden copy stay), or with a full page load if that didn't happen

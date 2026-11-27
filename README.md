@@ -46,9 +46,12 @@ away from the speakers to avoid howling.
   the current song's last seconds (as many as the AI looks ahead) its invisible copy has already
   finished, so the next song's start goes through the AI then.
 - Getting songs ready ahead: once a song has played 10 s, the next song's video loads hidden and
-  muted and sits through its ad, and the lyrics of the first 10 queued songs are looked up. So
-  **Next song ▶** mid-song only waits for the AI's look-ahead countdown (the AI can only start on
-  a song once its sound is playing), not for YouTube or the lyrics.
+  muted and sits through its ad, and the lyrics of the first 10 queued songs are looked up.
+- In AI mode the next song's start is also separated ahead: its hidden copy plays its first
+  seconds muted (as its own audio stream: none of it is heard), and the AI separates that between
+  the current song's chunks. Then **Next song ▶** mid-song starts it at once, with no countdown:
+  the panel says "it starts at once, whenever you skip to it". This takes about half a minute
+  after the next song loads; skipping before then still shows the countdown.
 - The queue is kept in the extension's storage until you empty it.
 
 ### Phones (QR code)

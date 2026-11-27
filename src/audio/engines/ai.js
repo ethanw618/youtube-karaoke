@@ -79,6 +79,15 @@ export async function createEngine({ sampleRate, extraLatencySec = 0, onProgress
     latencySamples,
     outputDelaySamples: overlap,
     warmupSeconds,
+    /**
+     * A separate stream through the same model, for a queued song's start captured ahead of time
+     * (engine-worker.js 'pre'): step(l, r) takes `stride` samples and gives `stride` back, `overlap`
+     * later, as mix and vocals.
+     */
+    preSeparator() {
+      const seg = makeSegmenter();
+      return { stride, overlap, step: (l, r) => seg.processStride(l, r) };
+    },
     /** Forget buffered audio (after a flush), so nothing from before leaks into the next output. */
     reset() {
       segmenter = makeSegmenter();

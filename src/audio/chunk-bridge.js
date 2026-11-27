@@ -4,6 +4,9 @@
 // Late chunks produce silence (an underrun) without shifting the timing.
 // hold: input is ignored and output is silent without advancing, so resuming is seamless.
 // flush: starts over (a new generation); chunks from before the flush are ignored when they return.
+// prefill: a flush whose first output is given (a queued song's start, separated ahead of time):
+//   played as is until fadeAt, then crossfaded to the live output, so the new song needn't wait a
+//   look-ahead before it's heard.
 
 export class ChunkBridge {
   constructor({ chunkSize, latencySamples }) {
@@ -25,6 +28,7 @@ export class ChunkBridge {
     this.receivedStart = 0; // input index of the next chunk expected back
     this.played = 0; // output samples produced so far
     this.wasMissing = false;
+    this.pre = null; // { left, right, vocL, vocR, strength, fadeAt, end } (prefill)
   }
 
   setHold(on) {
@@ -36,6 +40,20 @@ export class ChunkBridge {
     this.generation++;
     this.#reset();
     return this.generation;
+  }
+
+  /**
+   * Starts over with the output's first samples given: out[p] = pre[p] for p < fadeAt, then a
+   * crossfade to the live output by fadeAt + fadeLen. The live output there must be the same audio:
+   * input from this moment on starts where pre reaches at `latency` + the engine's own delay.
+   * @param {{ left: Float32Array, right: Float32Array, vocL?: Float32Array, vocR?: Float32Array, strength?: number }} pre
+   * @returns the new generation
+   */
+  prefill(pre, { fadeAt, fadeLen }) {
+    const g = this.flush();
+    this.pre = { left: pre.left, right: pre.right, vocL: pre.vocL ?? null, vocR: pre.vocR ?? null,
+      strength: pre.strength ?? null, fadeAt, end: fadeAt + Math.max(1, fadeLen) };
+    return g;
   }
 
   get underruns() {
@@ -78,7 +96,10 @@ export class ChunkBridge {
     if (this.held) { outL.fill(0); outR.fill(0); return; }
     let missing = false;
     for (let k = 0; k < outL.length; k++) {
-      const want = this.played++ - this.latency;
+      const p = this.played++;
+      const want = p - this.latency;
+      const pre = this.pre && p < this.pre.end ? this.pre : null;
+      if (this.pre && !pre) this.pre = null;
       let v = null;
       if (want >= 0) {
         while (this.outQueue.length && this.outQueue[0].start + this.outQueue[0].left.length <= want) {
@@ -86,14 +107,27 @@ export class ChunkBridge {
         }
         const head = this.outQueue[0];
         if (head && head.start <= want) v = head;
-        else missing = true;
+        else if (!pre || p >= pre.fadeAt) missing = true; // the prefill covers it
       }
-      if (!v) { outL[k] = 0; outR[k] = 0; continue; }
-      const j = want - v.start;
-      // processed as mix − v.strength·vocals; now mix − strength·vocals
-      const g = v.vocL && strength !== null ? v.strength - strength : 0;
-      outL[k] = g ? v.left[j] + g * v.vocL[j] : v.left[j];
-      outR[k] = g ? v.right[j] + g * v.vocR[j] : v.right[j];
+      let l = 0, r = 0;
+      if (v) {
+        const j = want - v.start;
+        // processed as mix − v.strength·vocals; now mix − strength·vocals
+        const g = v.vocL && strength !== null ? v.strength - strength : 0;
+        l = g ? v.left[j] + g * v.vocL[j] : v.left[j];
+        r = g ? v.right[j] + g * v.vocR[j] : v.right[j];
+      }
+      if (pre) {
+        const has = p < pre.left.length;
+        const g = has && pre.vocL && strength !== null ? pre.strength - strength : 0;
+        const pl = has ? (g ? pre.left[p] + g * pre.vocL[p] : pre.left[p]) : 0;
+        const pr = has ? (g ? pre.right[p] + g * pre.vocR[p] : pre.right[p]) : 0;
+        const w = p < pre.fadeAt ? 0 : (p - pre.fadeAt) / (pre.end - pre.fadeAt);
+        l = pl * (1 - w) + l * w;
+        r = pr * (1 - w) + r * w;
+      }
+      outL[k] = l;
+      outR[k] = r;
     }
     // one underrun per late chunk: count the moment output goes from playing to missing
     if (missing && !this.wasMissing) this._underruns++;

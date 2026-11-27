@@ -26,6 +26,7 @@ import { Standby } from './standby.js';
 import { QueueButton } from './queue-button.js';
 import { QueueThumbs } from './queue-thumbs.js';
 import { applyPartyOps, partyControls } from '../shared/party.js';
+import { encodePcm16 } from '../shared/pcm.js';
 import { loadQueue, editQueue, onQueueChange } from './queue-store.js';
 import { addSong, removeSong, moveSong, isQueued, wantStandby, playNextSong, pickRandomNext } from '../shared/queue.js';
 
@@ -238,7 +239,50 @@ function updateQueueButton() {
 
 function refreshQueue() {
   const head = st.queue[0]?.id;
-  st.panel?.setQueue(st.queue, { ready: !!head && st.standby?.id === head && st.standby.status().ready });
+  const loaded = !!head && st.standby?.id === head;
+  st.panel?.setQueue(st.queue, { ready: loaded && st.standby.status().ready, instant: loaded && preState(head) === 'ready' });
+}
+
+// ---------- instant skips: the next song's start, separated ahead ----------
+// Its hidden copy (Standby) plays its first L + PRE_EXTRA_SEC muted, as its own audio stream (not
+// the tab's sound); the AI worker separates that between the live chunks (engine-worker.js 'pre').
+// Skipping to it then starts the output with that start (prefill) and its hidden copy at L, so it
+// starts at once instead of after a look-ahead countdown. All of it stays on this computer.
+
+const PRE_EXTRA_SEC = 3; // captured beyond the look-ahead: the crossfade to the live output, and slack
+const PRE_PART_SEC = 2; // per message
+const PRE_TRIES = 2;
+const pre = new Map(); // id → { state: 'capturing'|'separating'|'ready'|'failed', tries }
+const preState = (id) => pre.get(id)?.state ?? null;
+
+function syncPre() {
+  const sb = st.standby;
+  if (!sb || !aiActive() || st.advancing || !st.engine.aiLatencySeconds) return;
+  const p = pre.get(sb.id);
+  if ((!p || (p.state === 'retry' && p.tries < PRE_TRIES)) && sb.status().ready) capturePre(sb, p?.tries ?? 0);
+  else if (p?.state === 'separating') {
+    send({ type: M.PRE_STATUS, id: sb.id }).then((ok) => {
+      const rec = pre.get(sb.id);
+      if (ok && rec?.state === 'separating') { rec.state = 'ready'; refreshQueue(); }
+    });
+  }
+}
+
+async function capturePre(sb, tries) {
+  const id = sb.id;
+  const rec = { state: 'capturing', tries: tries + 1 };
+  pre.set(id, rec);
+  while (pre.size > 20) pre.delete(pre.keys().next().value);
+  const got = await sb.capture(st.engine.aiLatencySeconds + PRE_EXTRA_SEC);
+  if (!got) { rec.state = 'retry'; return; }
+  rec.state = 'separating';
+  const per = Math.round(PRE_PART_SEC * got.rate);
+  const count = Math.ceil(got.left.length / per);
+  for (let k = 0; k < count; k++) {
+    const part = (x) => encodePcm16(x.subarray(k * per, (k + 1) * per));
+    const ok = await send({ type: M.PRE_AUDIO, id, seq: k, count, rate: got.rate, l: part(got.left), r: part(got.right) });
+    if (!ok) { rec.state = 'retry'; return; }
+  }
 }
 
 /** Loads the next song's hidden copy near the end of this one, and looks up its lyrics once it's in. */
@@ -261,6 +305,7 @@ function syncStandby() {
   if (head?.title && st.standby?.id === head.id && st.standby.status().ready && st.prefetch?.id !== head.id) {
     prefetchLyrics(head, st.standby.duration);
   }
+  syncPre();
   refreshQueue();
 }
 
@@ -310,8 +355,14 @@ async function playNext({ ended = false } = {}) {
       st.standby = null;
       st.lookahead.stop({ handover: true }); // holds the pipeline, the AI stays, the copy pauses
       st.lookahead = null;
-      if (!ended) sb.reset(); // skipped: this song's unheard end is in the pipeline, not the next's start
-      st.handover = { id: song.id, copy: sb.takeOver() };
+      // skipped, its start separated ahead: the output starts with that, its copy where it carries on
+      let fedMs = null;
+      if (!ended && preState(song.id) === 'ready') {
+        const r = await send({ type: M.PRE_PREFILL, id: song.id });
+        if (r?.ok) { sb.cue(r.startSec); fedMs = r.startSec * 1000; }
+      }
+      if (!ended && fedMs === null) sb.reset(); // skipped: this song's unheard end is in the pipeline, not the next's start
+      st.handover = { id: song.id, copy: sb.takeOver(fedMs === null ? {} : { fedMs }) };
       holdVisibleForNext();
     } else {
       dropStandby();

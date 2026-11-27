@@ -1,6 +1,8 @@
-// The next queued song's hidden copy, loaded near the end of the current song (shared/queue.js).
+// The next queued song's hidden copy, loaded while the current song plays (shared/queue.js).
 // It stays muted, sits through its ad, and waits paused at its start; in the current song's last
 // L seconds it plays into the AI pipeline (feed), and the next song's Lookahead then adopts it.
+// Its start can also be captured (still muted: the video's own stream, not the tab's sound) to be
+// separated ahead of time, so skipping to it mid-song needs no look-ahead wait (cue).
 
 import { hiddenPlayerUrl, isAdShowing } from './youtube.js';
 import { standbyStep } from '../shared/queue.js';
@@ -9,6 +11,8 @@ import { playerErrorText } from './lookahead.js';
 const TICK_MS = 100; // the mute guard must be in place before the page's player starts
 const LOAD_TIMEOUT_MS = 45000; // includes sitting through an ad
 const SAMPLE_KEEP_MS = 90000;
+const CAPTURE_SLACK_SEC = 0.25; // more than this between the sound captured and the video played: a stall
+const READ_TIMEOUT_MS = 2000;
 
 export class Standby {
   /** @param {HTMLElement} playerEl YouTube's #movie_player  @param {string} videoId */
@@ -23,6 +27,7 @@ export class Standby {
     this.duration = null;
     this.samples = []; // { epoch, t, rate, playing } while feeding: the adopting Lookahead's time map
     this.guarded = null;
+    this.capturing = false;
     this.createdAt = Date.now();
     const f = document.createElement('iframe');
     f.className = 'kk-hidden-player';
@@ -53,6 +58,7 @@ export class Standby {
     const v = this.#video();
     if (this.feeding) { this.#sample(v); return; }
     if (v && !v.muted) v.muted = true;
+    if (this.capturing) return; // playing its start (muted) on purpose
     if (this.started) { this.ready = !!v; return; } // fed, now paused where it stopped
     const ad = isAdShowing(doc.getElementById('movie_player'));
     const s = standbyStep(v && { readyState: v.readyState, t: v.currentTime, paused: v.paused, duration: v.duration, ad });
@@ -77,6 +83,83 @@ export class Standby {
   /** For the current song's look-ahead core. */
   status() {
     return { id: this.id, ready: this.ready && !this.error, feeding: this.feeding };
+  }
+
+  /**
+   * Its first `seconds`, as its own audio stream (it plays muted meanwhile: none of it is heard or
+   * reaches the tab's sound). Then it waits at its start again.
+   * @returns {Promise<{ left: Float32Array, right: Float32Array, rate: number }|null>} null if it
+   *   couldn't be had cleanly (an ad, a stall, or the video not ready)
+   */
+  async capture(seconds) {
+    const v = this.#video();
+    if (!v || !this.ready || this.error || this.feeding || this.started || this.capturing || typeof v.captureStream !== 'function'
+      || typeof MediaStreamTrackProcessor !== 'function') return null;
+    this.capturing = true;
+    this.ready = false;
+    let track = null, reader = null;
+    try {
+      v.muted = true;
+      if (v.currentTime > 0.05) {
+        v.currentTime = 0;
+        await new Promise((r) => { v.addEventListener('seeked', r, { once: true }); setTimeout(r, 3000); });
+      }
+      track = v.captureStream().getAudioTracks()[0];
+      if (!track) return null;
+      reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+      const t0 = v.currentTime;
+      await v.play();
+      const L = [], R = [];
+      let n = 0, rate = 0;
+      const deadline = Date.now() + (seconds + 15) * 1000;
+      while (v.currentTime - t0 < seconds && Date.now() < deadline && this.capturing) {
+        const got = await Promise.race([reader.read(), new Promise((r) => setTimeout(() => r(null), READ_TIMEOUT_MS))]);
+        if (!got || got.done) return null;
+        const a = got.value;
+        rate = a.sampleRate;
+        const l = new Float32Array(a.numberOfFrames), r = new Float32Array(a.numberOfFrames);
+        a.copyTo(l, { planeIndex: 0, format: 'f32-planar' });
+        a.copyTo(r, { planeIndex: a.numberOfChannels > 1 ? 1 : 0, format: 'f32-planar' });
+        a.close();
+        L.push(l); R.push(r);
+        n += l.length;
+        if (isAdShowing(this.iframe?.contentDocument?.getElementById('movie_player'))) return null;
+      }
+      const played = v.currentTime - t0;
+      v.pause();
+      if (!this.capturing || played < seconds || !rate) return null;
+      // sound captured before the video started: the extra samples, from the start
+      const extra = n - Math.round(played * rate);
+      if (Math.abs(extra) > CAPTURE_SLACK_SEC * rate) return null;
+      const join = (parts) => {
+        const out = new Float32Array(Math.max(n, n - extra));
+        let at = extra < 0 ? -extra : 0; // sound missing at the start: silence there
+        for (const p of parts) { out.set(p, at); at += p.length; }
+        return extra > 0 ? out.subarray(extra) : out;
+      };
+      return { left: join(L), right: join(R), rate };
+    } catch (err) {
+      console.warn('karaoke: capturing the next song\'s start failed', err);
+      return null;
+    } finally {
+      reader?.cancel().catch(() => {});
+      track?.stop();
+      this.capturing = false;
+      if (v && !this.feeding) { v.pause(); v.currentTime = 0; v.muted = true; }
+    }
+  }
+
+  /** Waits, paused and muted, at `t` (s): where its look-ahead starts after a prefilled skip. */
+  cue(t) {
+    const v = this.#video();
+    if (!v) return;
+    this.capturing = false;
+    this.pause();
+    v.muted = true;
+    v.currentTime = t;
+    this.started = true;
+    this.fedMs = 0;
+    this.samples = [];
   }
 
   /** Plays into the pipeline, from its start the first time. */
@@ -108,12 +191,15 @@ export class Standby {
     this.samples = [];
   }
 
-  /** Hands the iframe to the next song's Lookahead; this object is done. */
-  takeOver() {
+  /**
+   * Hands the iframe to the next song's Lookahead; this object is done.
+   * @param {{ fedMs?: number }} [o] fedMs: how much of its start the pipeline holds (a prefill)
+   */
+  takeOver({ fedMs = null } = {}) {
     this.pause();
     clearInterval(this.timer);
     this.#unguard();
-    const out = { iframe: this.iframe, video: this.#video(), fedMs: this.started ? this.fedMs : 0, samples: this.samples };
+    const out = { iframe: this.iframe, video: this.#video(), fedMs: fedMs ?? (this.started ? this.fedMs : 0), samples: this.samples };
     this.iframe = null;
     return out;
   }
@@ -127,6 +213,7 @@ export class Standby {
   }
 
   destroy() {
+    this.capturing = false;
     clearInterval(this.timer);
     try { this.#unguard(); } catch { /* the frame's document is gone */ }
     this.iframe?.remove();

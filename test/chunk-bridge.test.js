@@ -157,3 +157,45 @@ test('a chunk carrying its vocals plays them at the voice level set now, not whe
   assert.deepEqual([...outL].map((x) => Math.round(x * 1000) / 1000), [1.3, 1.3, 1.3, 1.3]);
   assert.equal(Math.round(outR[0] * 1000) / 1000, 1.3);
 });
+
+test('prefill: a song\'s start given ahead plays at once, then the live output takes over seamlessly', () => {
+  const chunkSize = 256, latency = 1024, total = 6144;
+  const content = (i) => 1000 + i; // the new song, sample by sample
+  const bridge = new ChunkBridge({ chunkSize, latencySamples: latency });
+  // the old song is playing, then held for the skip
+  for (let i = 0; i < 2048; i += BLOCK) {
+    const c = bridge.pushInput(ramp(BLOCK), ramp(BLOCK));
+    if (c) bridge.receiveOutput(c);
+    bridge.pullOutput(new Float32Array(BLOCK), new Float32Array(BLOCK));
+  }
+  bridge.setHold(true);
+  const pre = Float32Array.from({ length: 1600 }, (_, p) => content(p));
+  bridge.prefill({ left: pre, right: pre.map((x) => -x) }, { fadeAt: 1200, fadeLen: 256 });
+  bridge.setHold(false);
+  // the new song's hidden copy plays from `latency` on (an identity engine adds no delay of its own)
+  const outL = new Float32Array(total), outR = new Float32Array(total);
+  for (let i = 0; i < total; i += BLOCK) {
+    const inL = Float32Array.from({ length: BLOCK }, (_, k) => content(latency + i + k));
+    const c = bridge.pushInput(inL, inL.map((x) => -x));
+    if (c) bridge.receiveOutput(c);
+    bridge.pullOutput(outL.subarray(i, i + BLOCK), outR.subarray(i, i + BLOCK));
+  }
+  for (let p = 0; p < total; p++) {
+    assert.ok(Math.abs(outL[p] - content(p)) < 1e-3, `L at ${p}: ${outL[p]}`);
+    assert.ok(Math.abs(outR[p] + content(p)) < 1e-3, `R at ${p}`);
+  }
+  assert.equal(bridge.underruns, 0);
+});
+
+test('prefill: the voice level changes the prefilled part too; a flush drops it', () => {
+  const bridge = new ChunkBridge({ chunkSize: 256, latencySamples: 512 });
+  const ones = new Float32Array(512).fill(1), voc = new Float32Array(512).fill(0.5);
+  // processed at strength 1 (mix 1.5 − vocals 0.5); now at strength 0: the voice back in
+  bridge.prefill({ left: ones, right: ones, vocL: voc, vocR: voc, strength: 1 }, { fadeAt: 400, fadeLen: 64 });
+  const out = new Float32Array(128);
+  bridge.pullOutput(out, new Float32Array(128), 0);
+  assert.ok(out.every((x) => Math.abs(x - 1.5) < 1e-6));
+  bridge.flush();
+  bridge.pullOutput(out, new Float32Array(128), 0);
+  assert.ok(out.every((x) => x === 0));
+});
