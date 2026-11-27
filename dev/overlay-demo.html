@@ -20,6 +20,7 @@
     import { Overlay } from '../src/content/overlay.js';
     import { singerMarks } from '../src/lyrics/singers.js';
     import { Panel } from '../src/content/panel.js';
+    import { moveSong, removeSong } from '../src/shared/queue.js';
     import { parseLyricsfile, linesFromLyricsfile } from '../src/lyrics/lyricsfile.js';
 
     const LRC = `[ar:Demo]
@@ -85,7 +86,21 @@
       onCopyReport: () => panel.setReportNote('Copied (demo)'),
       onTranscription: (on) => { console.log('transcription', on); demoStatus({ transcribing: on }); },
       onDismissMismatch: () => { console.log('dismiss mismatch'); demoStatus({ mismatch: false }); },
+      onNext: () => { queue = queue.slice(1); panel.setQueue(queue, { ready: false }); },
+      onQueueMove: (id, d) => { queue = moveSong(queue, id, d); panel.setQueue(queue, { ready: true }); },
+      onQueueRemove: (id) => { queue = removeSong(queue, id); panel.setQueue(queue, { ready: true }); },
     });
+    // ?queue: the song queue in the panel (made-up titles); the first song "ready"
+    let queue = [];
+    if (new URLSearchParams(location.search).has('queue')) {
+      queue = [
+        { id: 'aaaaaaaaaaa', title: 'Demo Singer – A Made-up Song (Official MV)' },
+        { id: 'bbbbbbbbbbb', title: 'Another Invented Tune' },
+        { id: 'ccccccccccc', title: 'A Very Long Made-up Title That Will Not Fit In The Panel Width At All' },
+      ];
+      player.querySelector('.kk-toggle').click();
+    }
+    panel.setQueue(queue, { ready: queue.length > 0 });
     // ?transcription: the "lyrics don't match" offer; then Use transcription / Back to lyrics
     let demoState = { mismatch: true, transcribing: false };
     const demoStatus = (p) => {

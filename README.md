@@ -29,6 +29,20 @@ a lyrics search if the automatic match is wrong.
 Use wired headphones or speakers: Bluetooth adds a noticeable delay to your voice. Keep the mic
 away from the speakers to avoid howling.
 
+## Song queue
+
+- Every YouTube video page has a **+ Karaoke queue** button under the title. It adds the video to
+  the queue, and clicking it again takes it out. It works in any YouTube tab, so you can pick the
+  next songs in another tab while you sing in the karaoke tab.
+- The Karaoke panel lists the queue under **Up next**. Use ↑ ↓ to reorder and ✕ to remove a song.
+  **Next song ▶** skips to the next song now.
+- When a song ends, the next one starts by itself. In AI mode it starts without the countdown:
+  about 90 s before the end, the next song's invisible copy loads (muted, sitting through any ad)
+  and its lyrics are looked up. In the current song's last seconds (as many as the AI looks
+  ahead) the current copy has already finished, so the next song's start goes through the AI then. Skipping mid-song with Next song
+  still shows the countdown.
+- The queue is kept in the extension's storage until you empty it.
+
 ## AI mode (default)
 
 - Vocals are removed by an AI model (HT-Demucs, vocals) running on your Mac's graphics chip. The

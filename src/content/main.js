@@ -22,6 +22,10 @@ import { singerMarks } from '../lyrics/singers.js';
 import { cantoneseLetters } from '../lyrics/align/cantonese.js';
 import { PitchFrames, PrintWindows, voicesFromLines, assignVoices, otherVoiceRuns, isDuet, heardLine } from '../lyrics/voices.js';
 import { bracketRanges } from '../lyrics/backing.js';
+import { Standby } from './standby.js';
+import { QueueButton } from './queue-button.js';
+import { loadQueue, editQueue, onQueueChange } from './queue-store.js';
+import { addSong, removeSong, moveSong, isQueued, wantStandby } from '../shared/queue.js';
 
 const pitch = new PitchFrames(); // pitch of the separated vocals (video time), for duets
 const prints = new PrintWindows(); // and their voice prints (video time), for duets
@@ -94,6 +98,12 @@ const st = {
   mismatch: false, // the lyrics found don't seem to match the singing: the panel offers transcription
   mismatchDismissed: false, // the user said no (or went back) for this video
   transcribedShown: false, // the overlay has a schedule of transcribed lines (update it in place)
+  queue: [], // the song queue (shared/queue.js), the same in every tab
+  standby: null, // the next song's hidden copy (Standby), loaded near the end of this song
+  standbyFailed: null, // a song whose hidden copy couldn't load: it gets an ordinary start
+  handover: null, // { id, copy }: on to the next song, its hidden copy waiting for its look-ahead
+  prefetch: null, // { id, title, res }: the next song's lyrics, looked up while this one plays
+  advancing: false,
 };
 
 const MISMATCH_SEC = 30; // s of singing heard with nothing placed before transcription is offered
@@ -108,7 +118,151 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   else if (msg.type === M.VOICE_PRINTS) onVoicePrints(msg);
 });
 
-document.addEventListener('yt-navigate-finish', () => onNavigate());
+document.addEventListener('yt-navigate-finish', () => { onNavigate(); updateQueueButton(); });
+// the song (not an ad) played to its end: on to the queue's next song (media events don't bubble)
+document.addEventListener('ended', (e) => { if (e.target === getVideo()) onSongEnded(); }, true);
+
+// ---------- the song queue ----------
+
+const queueButton = new QueueButton({
+  onToggle(song, queued) {
+    editQueue((q) => (queued ? removeSong(q, song.id) : addSong(q, { id: song.id, title: getVideoTitle() })));
+  },
+});
+loadQueue().then(onQueue);
+onQueueChange(onQueue);
+
+function onQueue(queue) {
+  st.queue = queue;
+  updateQueueButton();
+  syncStandby();
+}
+
+function updateQueueButton() {
+  const id = isWatchUrl(location.href) ? getVideoId(location.href) : null;
+  queueButton.update({ videoId: id, queued: !!id && isQueued(st.queue, id) });
+}
+
+function refreshQueue() {
+  const head = st.queue[0]?.id;
+  st.panel?.setQueue(st.queue, { ready: !!head && st.standby?.id === head && st.standby.status().ready });
+}
+
+/** Loads the next song's hidden copy near the end of this one, and looks up its lyrics once it's in. */
+function syncStandby() {
+  const head = st.queue[0] ?? null;
+  if (st.standby && (st.standby.id !== head?.id || !aiActive() || st.standby.error)) {
+    if (st.standby.error) {
+      console.warn('karaoke: next song not preloaded:', st.standby.error);
+      st.standbyFailed = st.standby.id;
+    }
+    dropStandby();
+  }
+  const video = getVideo();
+  if (!st.standby && st.on && !st.advancing && head && head.id !== st.standbyFailed && video && wantStandby({
+    nextId: head.id, currentId: st.videoId, aiRunning: aiActive(), t: video.currentTime, duration: video.duration,
+  })) {
+    st.standby = new Standby(getPlayer(), head.id);
+    st.lookahead.setNext(st.standby);
+  }
+  if (head?.title && st.standby?.id === head.id && st.standby.status().ready && st.prefetch?.id !== head.id) {
+    prefetchLyrics(head, st.standby.duration);
+  }
+  refreshQueue();
+}
+
+function dropStandby() {
+  if (!st.standby) return;
+  st.lookahead?.setNext(null);
+  st.standby.destroy();
+  st.standby = null;
+}
+
+/** The next song's lyrics, looked up while this one plays (used if its page loads them the same way). */
+async function prefetchLyrics(song, duration) {
+  st.prefetch = { id: song.id, title: song.title, res: null };
+  const res = await send({ type: M.LYRICS_AUTO, videoId: song.id, title: song.title, duration });
+  if (st.prefetch?.id === song.id) st.prefetch.res = res;
+}
+
+function onSongEnded() {
+  const video = getVideo();
+  if (!st.on || !st.overlay || !st.queue.length || !video || isAdShowing(getPlayer())) return;
+  // this video's own end (an ad that ends in the same element is a different length)
+  if (!st.videoReady || st.videoInfo?.id !== st.videoId || Math.abs(video.duration - st.videoInfo.duration) > 2) return;
+  playNext({ ended: true });
+}
+
+const NAV_TIMEOUT_MS = 6000;
+
+/**
+ * On to the queue's next song. When this song ended with the next one's hidden copy loaded, the
+ * pipeline already holds its first seconds: they wait (held) while the page moves on, and its
+ * look-ahead adopts the copy (lookahead-core.js), so it starts with no countdown.
+ * @param {{ ended?: boolean }} o ended: this song played to its end (false: skipped)
+ */
+async function playNext({ ended = false } = {}) {
+  if (st.advancing || !st.queue.length) return;
+  const song = st.queue[0];
+  st.advancing = true;
+  try {
+    st.queue = removeSong(st.queue, song.id);
+    editQueue((q) => removeSong(q, song.id));
+    cancelHandover();
+    const sb = st.standby;
+    if (sb?.id === song.id && st.lookahead && !sb.error) {
+      st.standby = null;
+      st.lookahead.stop({ handover: true }); // holds the pipeline, the AI stays, the copy pauses
+      st.lookahead = null;
+      if (!ended) sb.reset(); // skipped: this song's unheard end is in the pipeline, not the next's start
+      st.handover = { id: song.id, copy: sb.takeOver() };
+      holdVisibleForNext();
+    } else {
+      dropStandby();
+    }
+    st.overlay?.setCountdown('Next song…');
+    const ok = await send({ type: M.QUEUE_PLAY, videoId: song.id });
+    if (!(await arrivedAt(song.id, ok ? NAV_TIMEOUT_MS : 0))) {
+      // YouTube's in-page navigation didn't happen: a full page load (karaoke stays on)
+      await send({ type: M.QUEUE_PLAY, videoId: song.id, full: true });
+    }
+  } finally {
+    st.advancing = false;
+  }
+}
+
+async function arrivedAt(id, timeoutMs) {
+  const until = Date.now() + timeoutMs;
+  while (getVideoId(location.href) !== id) {
+    if (Date.now() >= until) return false;
+    await sleep(200);
+  }
+  return true;
+}
+
+/** Until the next song's look-ahead takes over: its video waits paused (ads play, silently: held). */
+function holdVisibleForNext() {
+  const video = getVideo();
+  if (!st.handover || !video) return;
+  if (!video.paused && !isAdShowing(getPlayer())) video.pause();
+  video.style.filter = 'brightness(0.35)';
+}
+
+/** The handover can't complete (another video, Classic, karaoke off): let the pipeline go. */
+function cancelHandover() {
+  const h = st.handover;
+  if (!h) return;
+  st.handover = null;
+  h.copy.iframe?.remove();
+  send({ type: M.AUDIO_CONTROL, op: 'hold', value: false });
+  if (!st.lookahead) send({ type: M.AUDIO_CONTROL, op: 'engine', value: 'classic' });
+  const video = getVideo();
+  if (video) {
+    video.muted = false;
+    video.style.filter = '';
+  }
+  st.overlay?.setCountdown(null);
+}
 
 chrome.storage.local.get('band').then(({ band }) => { st.band = !!band; });
 send({ type: M.STATE_GET }).then((s) => {
@@ -132,6 +286,8 @@ function onNavigate() {
   if (!mount()) { setTimeout(onNavigate, 500); return; }
   const id = getVideoId(location.href);
   if (id !== st.videoId) {
+    if (st.handover && st.handover.id !== id) cancelHandover();
+    if (!st.handover) st.overlay?.setCountdown(null); // "Next song…" (a handover clears it as it starts)
     stopLookahead();
     releaseAiWait();
     st.fallbackReason = null;
@@ -156,6 +312,7 @@ function onAudioStatus(msg) {
     aiLatencySeconds: msg.aiLatencySeconds ?? null,
   };
   if (st.engine.engineState === 'failed') {
+    cancelHandover();
     stopLookahead();
     releaseAiWait();
   }
@@ -201,6 +358,9 @@ function startLookahead() {
   if (!player || !video || !st.videoId) return;
   st.waitingForAi = false; // priming takes over the paused video
   send({ type: M.AUDIO_CONTROL, op: 'engine', value: 'ai' });
+  // the queue's handover: this song's hidden copy is loaded and its start maybe already in the pipeline
+  const adopt = st.handover?.id === st.videoId ? st.handover.copy : null;
+  st.handover = null;
   st.lookahead = new Lookahead(player, video, st.videoId, {
     send,
     onCountdown: ({ seconds, waiting }) => {
@@ -213,10 +373,12 @@ function startLookahead() {
       st.lookahead = null;
       send({ type: M.AUDIO_CONTROL, op: 'engine', value: 'classic' });
       st.overlay?.setCountdown(null);
+      dropStandby();
       refreshStatus();
     },
-  });
+  }, { adopt });
   st.lookahead.start(st.engine.aiLatencySeconds);
+  syncStandby();
   if (st.found && !st.found.hasLines) enterTranscription(); // no lyrics, and now the AI can listen
   if (st.transcribed) send({ type: M.AUDIO_CONTROL, op: 'language', value: null });
   else if (st.lines.length) send({ type: M.AUDIO_CONTROL, op: 'language', value: languageHint(st.lines) });
@@ -235,6 +397,7 @@ function sendAnalysisWanted() {
 }
 
 function stopLookahead() {
+  dropStandby();
   if (!st.lookahead) return;
   st.lookahead.stop();
   st.lookahead = null;
@@ -615,6 +778,7 @@ function updateLiveSchedule({ reset = false } = {}) {
 }
 
 function runAutoSync() {
+  syncStandby();
   updateVoices();
   runLiveTiming();
   if (st.transcribed) { // video time already: nothing to sync
@@ -709,6 +873,7 @@ function mount() {
       st.params = { ...st.params, engine };
       send({ type: M.PARAMS_SET, params: { engine } });
       if (engine === 'classic') {
+        cancelHandover();
         stopLookahead();
         releaseAiWait();
         send({ type: M.AUDIO_CONTROL, op: 'engine', value: 'classic' });
@@ -750,6 +915,15 @@ function mount() {
       st.mismatchDismissed = true;
       refreshStatus();
     },
+    onNext() {
+      playNext({ ended: false });
+    },
+    onQueueMove(id, delta) {
+      editQueue((q) => moveSong(q, id, delta));
+    },
+    onQueueRemove(id) {
+      editQueue((q) => removeSong(q, id));
+    },
     onAiTiming(enabled) {
       st.params = { ...st.params, aiTiming: enabled };
       sendAnalysisWanted();
@@ -762,6 +936,7 @@ function mount() {
   st.panel.setBand(st.band);
   st.panel.setOffset(st.offset);
   refreshStatus();
+  refreshQueue();
   st.raf = requestAnimationFrame(tick);
   st.syncTimer = setInterval(runAutoSync, AUTOSYNC_EVERY_MS);
   st.voiceTimer = setInterval(updateVoices, VOICES_EVERY_MS);
@@ -769,6 +944,7 @@ function mount() {
 }
 
 function unmount() {
+  cancelHandover();
   stopLookahead();
   releaseAiWait();
   cancelAnimationFrame(st.raf);
@@ -793,6 +969,7 @@ function tick() {
   const video = getVideo();
   const player = getPlayer();
   const show = !!video && !isAdShowing(player);
+  if (st.handover) holdVisibleForNext();
   st.overlay.setVisible(show);
   if (!show) return;
   if (st.liveMode) { st.overlay.render(video.currentTime - liveOffset()); return; } // video-time schedule
@@ -867,6 +1044,15 @@ async function loadLyrics(id) {
   st.panel.showResults(null);
   st.lyrics = { mayNotMatch: false, noLyrics: false, trackLabel: '', searching: true };
   refreshStatus();
+  // a queued song's lyrics, looked up while the last song played: shown now, not after the page loads
+  const pre = st.prefetch?.id === id && (st.prefetch.res?.lrc || st.prefetch.res?.lyricsfile) ? st.prefetch : null;
+  st.prefetch = null;
+  if (pre) {
+    st.offset = pre.res.offset || 0;
+    st.offsetBase = pre.res.offsetBase ?? null;
+    st.panel.setOffset(st.offset);
+    applyLyrics(pre.res, !!pre.res.mayNotMatch, pre.title);
+  }
 
   const info = await waitForVideoInfo(id, token);
   if (!info || token !== st.loadToken) return;
@@ -875,6 +1061,7 @@ async function loadLyrics(id) {
   st.videoReady = true;
   updateAiFlow();
   st.panel.setSearchText(info.title);
+  if (pre) return;
   const res = await send({ type: M.LYRICS_AUTO, videoId: id, title: info.title, duration: info.duration });
   if (token !== st.loadToken) return;
   st.offset = res?.offset || 0;
@@ -896,12 +1083,12 @@ function toLines(res) {
   return res?.lrc ? buildLines(parseLrc(res.lrc)) : [];
 }
 
-function applyLyrics(res, mayNotMatch) {
+function applyLyrics(res, mayNotMatch, title = getVideoTitle()) {
   // duets: "男：" / "女：" / a singer's name marks who sings (taken out of the text, coloured)
   const lines = singerMarks(toLines(res), res?.track?.artistName);
   // no marks, but two singers: their lines told apart by pitch as they're heard (updateVoices)
   st.marked = lines.some((l) => l.singer);
-  st.voices = lines.length && (st.marked || isDuet(res?.track?.artistName, getVideoTitle())) ? [] : null;
+  st.voices = lines.length && (st.marked || isDuet(res?.track?.artistName, title)) ? [] : null;
   st.voiceCentres = null;
   pitch.clear();
   prints.clear();

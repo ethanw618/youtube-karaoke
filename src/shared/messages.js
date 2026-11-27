@@ -41,6 +41,9 @@ export const STATE_GET = 'state:get'; // {} → { on, params, status } for the a
 export const OPEN_SETUP = 'setup:open'; // {} opens the mic setup page
 export const AUDIO_CONTROL = 'audio:control'; // { op, value } → relayed as OFFSCREEN_CONTROL
 export const AUTO_OFFSET_SET = 'offset:auto'; // { videoId, autoOffset, by: 'ai'|'loudness' } → { offset } (manual offset, dropped if it no longer applies)
+// the song queue: go to the next song in this tab, in-page (YouTube's own navigation, so the player
+// and the next song's loaded hidden copy stay), or with a full page load if that didn't happen
+export const QUEUE_PLAY = 'queue:play'; // { videoId, full? } → true if started
 
 // service worker → content script: is a (live) content script in this tab?
 export const PING = 'kk:ping'; // {} → true

@@ -6,8 +6,15 @@
 // lookaheadStep(state, obs) → { state, actions }. The DOM wrapper (lookahead.js) observes both
 // videos (every 250 ms and on play/pause events) and carries out the actions; all decisions live here.
 //
-// obs = { kind: 'start'|'tick'|'seeked'|'stop', L, now (ms), visible: { t, paused, ad },
-//         hidden: { t, paused, ad, ended, duration, error } | null, seekTo? }
+// obs = { kind: 'start'|'tick'|'seeked'|'stop'|'adopt', L, now (ms), visible: { t, paused, ad, ended },
+//         hidden: { t, paused, ad, ended, duration, error } | null,
+//         next: { id, ready, feeding } | null, seekTo?, handover?, fedMs? }
+//
+// The song queue (shared/queue.js): `next` is the next song's hidden copy, loaded near the end of
+// this one. Once this song's hidden copy has finished (its last L seconds are in the pipeline), the
+// next one plays into the pipeline right behind them ('feedNext'); when this song ends, a
+// 'stop' with handover holds the pipeline, and the next song's look-ahead 'adopt's the copy: its
+// first seconds are already processed, so it starts without a countdown.
 
 const BIG_DRIFT = 1; // s: re-prime
 const SMALL_DRIFT = 0.04; // s: nudge the visible video's rate (it's muted, so this is silent;
@@ -20,6 +27,8 @@ const END_GUARD = 0.25; // s
 export const initialLookahead = () => ({
   phase: 'off', primeAt: null, rate: 1, countdown: null, adWait: false, resumeAfter: true,
   flushedAt: 0, progress: null, hiddenStartAt: null,
+  nextFedId: null, // the next song whose start went into the pipeline behind this one's end
+  quiet: false, // adopted with its start already fed: no "ready… 1" flash for the last moment
 });
 
 const act = (type, extra = {}) => ({ type, ...extra });
@@ -35,10 +44,12 @@ function prime(state, T, obs, resume = true) {
   const countdown = Math.ceil(obs.L);
   actions.push(act('countdown', { seconds: countdown }));
   if (state.rate !== 1) actions.push(act('visibleRate', { rate: 1 }));
+  // the flush drops whatever of the next song was fed: it starts over from its beginning
+  if (state.nextFedId) actions.push(act('resetNext'));
   return {
     state: {
       ...state, phase: 'priming', primeAt: T, rate: 1, countdown, adWait: false, resumeAfter: resume,
-      flushedAt: now, progress: null, hiddenStartAt: null,
+      flushedAt: now, progress: null, hiddenStartAt: null, nextFedId: null, quiet: false,
     },
     actions,
   };
@@ -50,7 +61,8 @@ function fallback(state, reason) {
     act('countdown', { seconds: null }), act('pauseHidden'), audio('route', 'engine'), audio('hold', false),
   ];
   if ((state.phase === 'priming' && state.resumeAfter) || state.phase === 'visibleAd') actions.push(act('playVisible'));
-  return { state: { ...state, phase: 'failed', countdown: null }, actions };
+  if (state.nextFedId) actions.push(act('resetNext')); // Classic has no delay: it would be heard now
+  return { state: { ...state, phase: 'failed', countdown: null, nextFedId: null }, actions };
 }
 
 function complete(state, at) {
@@ -114,7 +126,7 @@ function primingTick(state, obs) {
   if (hidden.paused && !hidden.ended) actions.push(act('playHidden'));
   const remaining = nearEnd && hiddenStartAt !== null ? L - elapsed : state.primeAt + L - hidden.t;
   const countdown = Math.max(1, Math.ceil(remaining));
-  if (countdown !== state.countdown) actions.push(act('countdown', { seconds: countdown }));
+  if (countdown !== state.countdown && !(state.quiet && remaining <= 1)) actions.push(act('countdown', { seconds: countdown }));
   return { state: { ...next, countdown }, actions };
 }
 
@@ -129,9 +141,19 @@ function runningTick(state, obs) {
     };
   }
   if (visible.paused) {
-    return { state: { ...state, phase: 'paused' }, actions: [audio('hold', true), act('pauseHidden')] };
+    const actions = [audio('hold', true), act('pauseHidden')];
+    if (state.nextFedId) actions.push(act('pauseNext')); // held input is dropped: the next song waits too
+    return { state: { ...state, phase: 'paused' }, actions };
   }
-  if (hidden.ended) return { state, actions: [] }; // the last L seconds are already in the pipeline
+  if (hidden.ended) {
+    // the last L seconds are already in the pipeline: the next song's start goes in right behind
+    // them (once per song: a different next song chosen meanwhile starts with a countdown instead)
+    const n = obs.next;
+    if (n?.ready && !n.feeding && !state.nextFedId && !visible.ended) {
+      return { state: { ...state, nextFedId: n.id }, actions: [act('feedNext')] };
+    }
+    return { state, actions: [] };
+  }
   const err = hidden.t - visible.t - L;
   if (Math.abs(err) > BIG_DRIFT) return prime(state, visible.t, obs);
   // err > 0: the hidden copy is too far ahead, so the visible video speeds up to catch up
@@ -142,9 +164,43 @@ function runningTick(state, obs) {
   return { state: { ...state, rate }, actions: [act('visibleRate', { rate })] };
 }
 
+/**
+ * The next song's look-ahead takes over its hidden copy, which fed the pipeline for fedMs before
+ * the previous song ended: priming carries on from there (no flush, no seek). Nothing fed (the
+ * song was skipped to, or its copy wasn't ready in time): an ordinary start from its beginning.
+ */
+function adopt(state, obs) {
+  const fed = obs.fedMs || 0;
+  if (!(fed > 0)) return prime(state, obs.startT ?? 0, obs);
+  const now = obs.now ?? 0;
+  const T = obs.startT ?? 0;
+  const remaining = T + obs.L - (obs.hidden?.t ?? T + fed / 1000);
+  const actions = [
+    act('pauseVisible'), act('muteVisible', { on: true }), act('dimVisible', { on: true }),
+    audio('route', 'engine'), audio('hold', false), act('playHidden'),
+  ];
+  const countdown = remaining > 1 ? Math.ceil(remaining) : null;
+  if (countdown) actions.push(act('countdown', { seconds: countdown }));
+  return {
+    state: {
+      ...initialLookahead(), phase: 'priming', primeAt: T, countdown, resumeAfter: true,
+      flushedAt: now - fed, hiddenStartAt: now - fed, quiet: true,
+    },
+    actions,
+  };
+}
+
 /** @returns {{ state: object, actions: Array<{ type: string }> }} */
 export function lookaheadStep(state, obs) {
   if (obs.kind === 'start') return prime(state, obs.visible.t, obs);
+  if (obs.kind === 'adopt') return adopt(state, obs);
+  if (obs.kind === 'stop' && obs.handover) {
+    // on to the next song, whose start may be in the pipeline: hold it there (the AI stays
+    // attached), with the next song's copy paused, until its look-ahead adopts it
+    const actions = [act('pauseNext'), audio('hold', true), act('pauseHidden'), act('countdown', { seconds: null })];
+    if (state.rate !== 1) actions.push(act('visibleRate', { rate: 1 }));
+    return { state: initialLookahead(), actions };
+  }
   if (obs.kind === 'stop') {
     const actions = [
       act('pauseHidden'), act('muteVisible', { on: false }), act('dimVisible', { on: false }),
@@ -166,7 +222,8 @@ export function lookaheadStep(state, obs) {
   if (obs.visible.ad && state.phase !== 'visibleAd') {
     return {
       state: { ...state, phase: 'visibleAd', countdown: null },
-      actions: [act('pauseHidden'), audio('route', 'direct'), act('muteVisible', { on: false })],
+      actions: [act('pauseHidden'), audio('route', 'direct'), act('muteVisible', { on: false }),
+        ...(state.nextFedId ? [act('pauseNext')] : [])], // the tab's sound is heard as is
     };
   }
   switch (state.phase) {
@@ -175,6 +232,7 @@ export function lookaheadStep(state, obs) {
     case 'paused':
       if (!obs.visible.paused) {
         const actions = obs.hidden?.ended ? [audio('hold', false)] : [act('playHidden'), audio('hold', false)];
+        if (state.nextFedId) actions.push(act('feedNext'));
         return { state: { ...state, phase: 'running' }, actions };
       }
       return { state, actions: [] };

@@ -8,6 +8,7 @@ import { searchLrclib, getLrclib } from '../lyrics/lrclib.js';
 import { pickResult } from '../lyrics/pick.js';
 import { searchLoose, autoQueries } from '../lyrics/search.js';
 import { applyAutoOffset, applyManualOffset } from '../shared/offset-rules.js';
+import { isVideoId } from '../shared/queue.js';
 
 const OFFSCREEN_URL = 'src/offscreen/offscreen.html';
 const SETUP_URL = 'src/setup/setup.html';
@@ -107,8 +108,16 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 // A full navigation (reload, leaving YouTube) in the karaoke tab turns karaoke off.
 // YouTube's in-page navigation between videos doesn't commit a new document, so it keeps going.
+// (except the song queue's own page load of the next song: QUEUE_PLAY with full)
 chrome.webNavigation.onCommitted.addListener(async (d) => {
-  if (d.frameId === 0 && (await getSession()).karaokeTabId === d.tabId) await stopKaraoke();
+  if (d.frameId !== 0) return;
+  const { karaokeTabId, queueNav } = await chrome.storage.session.get(['karaokeTabId', 'queueNav']);
+  if (karaokeTabId !== d.tabId) return;
+  if (queueNav?.tabId === d.tabId && d.url.includes(`v=${queueNav.videoId}`)) {
+    await setSession({ queueNav: null });
+    return;
+  }
+  await stopKaraoke();
 });
 // Prerendered navigations can activate without a main-frame commit, so also watch the URL.
 chrome.tabs.onUpdated.addListener(async (tabId, change) => {
@@ -128,6 +137,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   });
   return true;
 });
+
+/**
+ * Runs in the page (MAIN world): YouTube's own in-page navigation to a video, as its links do.
+ * Content scripts can't send it: an event's detail doesn't cross from their world to the page's.
+ */
+function ytNavigate(videoId) {
+  const app = document.querySelector('ytd-app');
+  if (!app) return false;
+  const url = `/watch?v=${videoId}`;
+  const endpoint = {
+    commandMetadata: { webCommandMetadata: { url, webPageType: 'WEB_PAGE_TYPE_WATCH', rootVe: 3832 } },
+    watchEndpoint: { videoId },
+  };
+  app.dispatchEvent(new CustomEvent('yt-navigate', { bubbles: true, composed: true, detail: { endpoint } }));
+  return true;
+}
 
 const brief = (t) => ({
   id: t.id, trackName: t.trackName, artistName: t.artistName, duration: t.duration, hasWordSync: !!t.hasWordSync,
@@ -217,6 +242,19 @@ const HANDLERS = {
     const track = await getLrclib(id);
     await chrome.storage.local.set({ [key]: { ...saved, lyricsId: id, mayNotMatch: false } });
     return { lrc: track.syncedLyrics, lyricsfile: track.lyricsfile || null, track: brief(track) };
+  },
+
+  async [M.QUEUE_PLAY]({ videoId, full = false }, sender) {
+    const tabId = sender.tab?.id;
+    if (tabId === undefined || !isVideoId(videoId)) return false;
+    if (full) {
+      // karaoke stays on through this page load (onCommitted); the capture follows the tab
+      await setSession({ queueNav: { tabId, videoId } });
+      await chrome.tabs.update(tabId, { url: `https://www.youtube.com/watch?v=${videoId}` });
+      return true;
+    }
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: ytNavigate, args: [videoId] });
+    return !!res?.result;
   },
 
   async [M.AUDIO_CONTROL]({ op, value }, sender) {

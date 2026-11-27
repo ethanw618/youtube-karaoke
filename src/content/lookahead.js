@@ -16,8 +16,10 @@ export class Lookahead {
    * @param {string} videoId
    * @param {{ send: (msg) => void, onCountdown: (c: { seconds: number|null, waiting?: string }) => void,
    *   onFallback: (reason: string) => void }} hooks
+   * @param {{ adopt?: { iframe: HTMLIFrameElement, video: HTMLVideoElement|null, fedMs: number, samples: object[] } }} [opts]
+   *   adopt: this song's hidden copy, loaded (and maybe already fed) by the song queue (standby.js)
    */
-  constructor(playerEl, videoEl, videoId, hooks) {
+  constructor(playerEl, videoEl, videoId, hooks, { adopt = null } = {}) {
     this.player = playerEl;
     this.video = videoEl;
     this.videoId = videoId;
@@ -30,6 +32,8 @@ export class Lookahead {
     this.timer = 0;
     this.shouldMute = false;
     this.samples = []; // { epoch, t, rate, playing } of the hidden copy, for auto-sync time mapping
+    this.adopted = adopt;
+    this.next = null; // the next queued song's hidden copy (Standby), once it's loading
     this.ignoreSeekUntil = 0; // our own seek of the visible video (aligned start) isn't a user seek
     this.onSeeking = () => {
       if (Date.now() < this.ignoreSeekUntil) return;
@@ -45,20 +49,36 @@ export class Lookahead {
 
   start(L) {
     this.L = L;
+    const adopted = this.adopted;
+    this.adopted = null;
+    if (adopted && !this.iframe) {
+      this.iframe = adopted.iframe;
+      this.hidden = adopted.video;
+      this.samples = [...adopted.samples];
+      this.createdAt = Date.now();
+    }
     if (!this.iframe) this.#createIframe();
     this.video.addEventListener('seeking', this.onSeeking);
     this.video.addEventListener('volumechange', this.onVolume);
     this.video.addEventListener('pause', this.onPlayPause);
     this.video.addEventListener('play', this.onPlayPause);
-    this.#step({ kind: 'start' });
+    this.#step(adopted ? { kind: 'adopt', fedMs: adopted.fedMs, startT: 0 } : { kind: 'start' });
     clearInterval(this.timer);
     this.timer = setInterval(() => this.#step({ kind: 'tick' }), TICK_MS);
   }
 
-  stop() {
+  /** The next queued song's hidden copy (or null): fed into the pipeline as this song ends. */
+  setNext(standby) {
+    this.next = standby;
+  }
+
+  /** @param {{ handover?: boolean }} [o] handover: on to the queue's next song, whose start the pipeline holds */
+  stop({ handover = false } = {}) {
     clearInterval(this.timer);
     this.timer = 0;
-    if (this.state.phase !== 'off') this.#step({ kind: 'stop' });
+    if (handover) this.#step({ kind: 'stop', handover: true });
+    else if (this.state.phase !== 'off') this.#step({ kind: 'stop' });
+    this.next = null;
     this.#unlisten();
     this.iframe?.remove();
     this.iframe = null;
@@ -136,8 +156,9 @@ export class Lookahead {
     const obs = {
       L: this.L,
       now: Date.now(),
-      visible: { t: this.video.currentTime, paused: this.video.paused, ad: isAdShowing(this.player) },
+      visible: { t: this.video.currentTime, paused: this.video.paused, ad: isAdShowing(this.player), ended: this.video.ended },
       hidden,
+      next: this.next?.status() ?? null,
       ...partial,
     };
     const { state, actions } = lookaheadStep(this.state, obs);
@@ -165,6 +186,9 @@ export class Lookahead {
       case 'playHidden': h?.play().catch(() => {}); break;
       case 'pauseHidden': h?.pause(); break;
       case 'visibleRate': this.video.playbackRate = a.rate; break;
+      case 'feedNext': this.next?.feed(); break;
+      case 'pauseNext': this.next?.pause(); break;
+      case 'resetNext': this.next?.reset(); break;
       case 'audio': this.hooks.send({ type: M.AUDIO_CONTROL, op: a.op, value: a.value }); break;
       case 'countdown': this.hooks.onCountdown({ seconds: a.seconds, waiting: a.waiting }); break;
       case 'fallback':
@@ -182,7 +206,7 @@ export class Lookahead {
 }
 
 /** Text of a player error shown in the hidden page (only consulted while its video isn't playable). */
-function playerErrorText(doc) {
+export function playerErrorText(doc) {
   if (!doc) return '';
   const el = doc.querySelector('.ytp-error, yt-playability-error-supported-renderers');
   const text = (el?.textContent || '').replace(/\s+/g, ' ').trim();

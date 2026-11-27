@@ -225,3 +225,101 @@ test('stop during priming plays the visible video again', () => {
   const r = lookaheadStep(state, { kind: 'stop', L });
   assert.ok(has(r.actions, 'playVisible'));
 });
+
+// ---------- the song queue: feeding the next song, handover, adoption ----------
+
+const NEXT = 'bbbbbbbbbbb';
+const nextReady = (o = {}) => ({ id: NEXT, ready: true, feeding: false, ...o });
+const tickN = (state, visible, hidden, now, next) => lookaheadStep(state, { kind: 'tick', L, now, visible, hidden, next });
+
+test('queue: the next song feeds the pipeline once this song\'s hidden copy has ended', () => {
+  const s = running();
+  // still playing: nothing for the next song yet
+  assert.ok(!has(tickN(s, vis(150), hid(160), sec(130), nextReady()).actions, 'feedNext'));
+  const r = tickN(s, vis(191), hid(D, { ended: true, paused: true }), sec(170), nextReady());
+  assert.deepEqual(types(r.actions), ['feedNext']);
+  assert.equal(r.state.nextFedId, NEXT);
+  // only once
+  const again = tickN(r.state, vis(192), hid(D, { ended: true, paused: true }), sec(171), nextReady({ feeding: true }));
+  assert.deepEqual(again.actions, []);
+});
+
+test('queue: a next song still loading (or its ad playing) is not fed', () => {
+  const r = tickN(running(), vis(191), hid(D, { ended: true }), sec(170), nextReady({ ready: false }));
+  assert.ok(!has(r.actions, 'feedNext'));
+  assert.equal(r.state.nextFedId, null);
+});
+
+test('queue: a different next song chosen after feeding began is not fed (it gets a countdown)', () => {
+  const fed = tickN(running(), vis(191), hid(D, { ended: true }), sec(170), nextReady()).state;
+  const r = tickN(fed, vis(192), hid(D, { ended: true }), sec(171), { id: 'ccccccccccc', ready: true, feeding: false });
+  assert.deepEqual(r.actions, []);
+});
+
+test('queue: pausing near the end pauses the next song too, and resuming feeds it again', () => {
+  const fed = tickN(running(), vis(191), hid(D, { ended: true }), sec(170), nextReady()).state;
+  const p = tickN(fed, vis(193, { paused: true }), hid(D, { ended: true }), sec(172), nextReady({ feeding: true }));
+  assert.equal(p.state.phase, 'paused');
+  assert.ok(has(p.actions, 'audio:hold=true') && has(p.actions, 'pauseNext'));
+  const res = tickN(p.state, vis(193), hid(D, { ended: true }), sec(180), nextReady({ feeding: false }));
+  assert.equal(res.state.phase, 'running');
+  assert.deepEqual(types(res.actions), ['audio:hold=false', 'feedNext']);
+});
+
+test('queue: seeking back after the next song was fed starts it over (the flush dropped it)', () => {
+  const fed = tickN(running(), vis(191), hid(D, { ended: true }), sec(170), nextReady()).state;
+  const r = lookaheadStep(fed, { kind: 'seeked', seekTo: 60, L, now: sec(172), visible: vis(60), hidden: hid(D, { ended: true }) });
+  assert.ok(has(r.actions, 'audio:flush=undefined') && has(r.actions, 'resetNext'));
+  assert.equal(r.state.nextFedId, null);
+});
+
+test('queue: a fallback to Classic stops the fed next song (no delay to hide it)', () => {
+  const fed = tickN(running(), vis(191), hid(D, { ended: true }), sec(170), nextReady()).state;
+  const r = tickN(fed, vis(192), hid(D, { error: 'x' }), sec(171), nextReady({ feeding: true }));
+  assert.ok(has(r.actions, 'resetNext'));
+});
+
+test('queue: a visible ad near the end pauses the fed next song (the tab is heard directly)', () => {
+  const fed = tickN(running(), vis(191), hid(D, { ended: true }), sec(170), nextReady()).state;
+  const r = tickN(fed, vis(0, { ad: true }), hid(D, { ended: true }), sec(171), nextReady({ feeding: true }));
+  assert.ok(has(r.actions, 'pauseNext'));
+});
+
+test('queue: stop with handover holds the pipeline with the next song paused (no unmute, no route change)', () => {
+  const r = lookaheadStep(running(), { kind: 'stop', L, handover: true });
+  assert.equal(r.state.phase, 'off');
+  assert.deepEqual(types(r.actions), ['pauseNext', 'audio:hold=true', 'pauseHidden', 'countdown']);
+});
+
+test('queue: adopting a copy fed ~L s carries on priming: no flush or seek, starts at once', () => {
+  const now = sec(500);
+  const a = lookaheadStep(initialLookahead(), { kind: 'adopt', L, now, fedMs: 9800, startT: 0,
+    visible: vis(0, { paused: true }), hidden: hid(9.8, { paused: true }) });
+  assert.equal(a.state.phase, 'priming');
+  assert.deepEqual(types(a.actions), ['pauseVisible', 'muteVisible', 'dimVisible', 'audio:route=engine', 'audio:hold=false', 'playHidden']);
+  assert.ok(!has(a.actions, 'audio:flush=undefined') && !has(a.actions, 'seekHidden'));
+  // the last 0.2 s: no "ready… 1" flash
+  const w = tick(a.state, vis(0, { paused: true }), hid(9.9), now + 100);
+  assert.ok(!has(w.actions, 'countdown'));
+  const r = tick(w.state, vis(0, { paused: true }), hid(10.05), now + 250);
+  assert.equal(r.state.phase, 'running');
+  assert.ok(Math.abs(find(r.actions, 'playVisible').at - 0.05) < 1e-9);
+});
+
+test('queue: adopting a copy fed only part of L counts down the rest', () => {
+  const now = sec(500);
+  const a = lookaheadStep(initialLookahead(), { kind: 'adopt', L, now, fedMs: 4000, startT: 0,
+    visible: vis(0, { paused: true }), hidden: hid(4, { paused: true }) });
+  assert.equal(find(a.actions, 'countdown').seconds, 6);
+  assert.notEqual(tick(a.state, vis(0, { paused: true }), hid(6), now + 2000).state.phase, 'running');
+  const r = tick(a.state, vis(0, { paused: true }), hid(10.1), now + 6100);
+  assert.equal(r.state.phase, 'running');
+});
+
+test('queue: adopting a copy that was never fed (skipped to) primes from its start', () => {
+  const a = lookaheadStep(initialLookahead(), { kind: 'adopt', L, now: 0, fedMs: 0, startT: 0,
+    visible: vis(0), hidden: hid(0, { paused: true }) });
+  assert.ok(has(a.actions, 'audio:flush=undefined'));
+  assert.equal(find(a.actions, 'seekHidden').t, 0);
+  assert.equal(find(a.actions, 'countdown').seconds, L);
+});
