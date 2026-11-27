@@ -6,6 +6,7 @@ const MAX_INTRO_SEC = 90;
 // s a video may be shorter than its song and still fit (lyric sites round lengths: The Boys' copy
 // timed to the 319.96 s video says 320)
 const SHORTER_SEC = 2;
+const ROUNDING_SEC = 1; // a length this close either way is the same (Unforgettable: 191.98 s video, 192 s song)
 const WORD_SYNC_SLACK_SEC = 2;
 
 /**
@@ -26,7 +27,7 @@ export function pickResult(results, videoDuration, { title = null } = {}) {
   // chooses among what's left.
   if (title) {
     synced = preferBest(synced, (r) => nameInTitle(r.trackName, title));
-    synced = preferBest(synced, (r) => (artistNames(r.artistName || '').some((a) => nameInTitle(a, title) > 0) ? 1 : 0));
+    synced = preferBest(synced, (r) => (artistInTitle(r, title) ? 1 : 0));
     synced = preferBest(synced, (r) => scriptMatch(r.syncedLyrics, title));
   }
 
@@ -64,7 +65,17 @@ export function nameInTitle(trackName, title) {
   return 2 * name.length + (t.includes(` ${words(trackName)} `) ? 1 : 0);
 }
 
-const rank = (extra) => (extra >= 0 ? extra : MAX_INTRO_SEC - extra);
+const rank = (extra) => (extra >= -ROUNDING_SEC ? Math.abs(extra) : MAX_INTRO_SEC - extra);
+
+/**
+ * Whether the title names the result's artist, apart from the song's own name (a title that's
+ * just "Unforgettable" doesn't name the act called Unforgettable: it beat Nat King Cole's song).
+ */
+function artistInTitle(r, title) {
+  const song = words(String(r.trackName || '').replace(/\([^)]*\)|\[[^\]]*\]|（[^）]*）/g, ' '));
+  const rest = song ? ` ${words(title)} `.replace(` ${song} `, ' ') : title;
+  return artistNames(r.artistName || '').some((a) => nameInTitle(a, rest) > 0);
+}
 
 /** The items scoring highest, if any scores above 0; else all of them. */
 function preferBest(items, score) {

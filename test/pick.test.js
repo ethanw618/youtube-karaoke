@@ -106,3 +106,12 @@ test("among songs the title names: the artist it names, then lyrics in its scrip
   assert.deepEqual(pickResult([t(5, 'Shine', 'Group', 320, ko), t(6, 'Shine', 'Group', 227, ko)], 319.96, { title }),
     { result: { id: 5, trackName: 'Shine', artistName: 'Group', duration: 320, syncedLyrics: ko }, mayNotMatch: false });
 });
+
+test("a title that's just the song's name doesn't name an act called that; a length a rounding off is exact", () => {
+  // Unforgettable (made-up results like the real ones): the video is 191.98 s
+  const t = (id, artistName, duration) => ({ id, trackName: 'Forever Yours', artistName, duration, syncedLyrics: '[00:01.00]x' });
+  const results = [t(1, 'Forever Yours', 234), t(2, 'Country Singer', 184), t(3, 'Crooner', 192)];
+  assert.equal(pickResult(results, 191.98, { title: 'Forever Yours' }).result.id, 3);
+  // named apart from the song, the artist still counts
+  assert.equal(pickResult(results, 191.98, { title: 'Forever Yours - Forever Yours (Live)' }).result.id, 1);
+});
