@@ -3,6 +3,7 @@
 // similarity (works for Hangul, CJK and Latin alike) over windows of 1–3 consecutive lines.
 
 import { foldHanzi } from './hanzi-fold.js';
+import { latinLanguage } from './align/numbers.js';
 
 const MAX_WINDOW = 3;
 const ACCEPT = 0.25; // minimum similarity
@@ -66,7 +67,9 @@ export function languageHint(lines) {
   if (hangul / letters > 0.2) return 'korean';
   if (kana / letters > 0.1) return 'japanese';
   if (han / letters > 0.2) return 'chinese';
-  return 'english';
+  // Latin letters: English, Spanish or French by their common words; else null (Whisper detects it
+  // from the singing), not English
+  return latinLanguage(lines.map((l) => l.text || '').join('\n'));
 }
 
 /**

@@ -306,7 +306,8 @@ function control(op, value) {
     s.asr.fifo = [];
     s.al.queue = [];
   } else if (op === 'language') {
-    s.asr.language = value || null; // null: Whisper detects it (transcribed lyrics, no lyrics to go by)
+    s.asr.language = value || null; // null: detected from the singing (no lyrics' language to go by)
+    if (!s.asr.language) s.asr.song = (s.asr.song ?? 0) + 1; // a new song: its language detected anew
   } else if (op === 'asrlyrics') {
     s.asr.forLyrics = !!value; // transcripts are the lyrics: keep every chunk
     if (!s.asr.forLyrics) s.asr.fifo = [];
@@ -423,7 +424,7 @@ function pumpSpeech(s) {
   if (!job) return;
   if (!s.asr.forLyrics) s.asr.queued = null;
   s.asr.busy = job;
-  s.asr.worker.postMessage({ type: 'transcribe', id: job.id, audio: job.audio, rate: job.rate, language: s.asr.language },
+  s.asr.worker.postMessage({ type: 'transcribe', id: job.id, audio: job.audio, rate: job.rate, language: s.asr.language, song: s.asr.song ?? 0 },
     [job.audio.buffer]);
   clearTimeout(s.asr.timer);
   s.asr.timer = setTimeout(() => {

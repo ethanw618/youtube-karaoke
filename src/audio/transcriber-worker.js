@@ -1,10 +1,12 @@
 // Module Worker that transcribes separated vocals with Whisper (transformers.js, WebGPU), on the Mac.
-//   main → worker: { type: 'init' } | { type: 'transcribe', id, audio (mono), rate, language? }
+//   main → worker: { type: 'init' } | { type: 'transcribe', id, audio (mono), rate, language?, song? }
 //   worker → main: { type: 'progress', fraction } | { type: 'ready' } | { type: 'failed', reason }
-//                  { type: 'text', id, text }
+//                  { type: 'text', id, text, language }
+// With no language given, it's detected from the singing, adding up over the chunks of one `song`.
 
-import { pipeline, env } from '../../vendor/transformers/transformers.min.js';
+import { pipeline, env, Tensor } from '../../vendor/transformers/transformers.min.js';
 import { resample } from './ai/dsp.js';
+import { LanguageVote, languageProbs } from './language-vote.js';
 
 const MODEL = 'onnx-community/whisper-small';
 env.backends.onnx.wasm.wasmPaths = new URL('../../vendor/transformers/', import.meta.url).href;
@@ -12,6 +14,20 @@ env.backends.onnx.wasm.numThreads = 1; // no cross-origin isolation in the exten
 env.allowLocalModels = false;
 
 let asr = null;
+let vote = new LanguageVote();
+
+/** Whisper's language guess for one chunk (16 kHz): its first decoder step, over the languages. */
+async function detectLanguage(audio) {
+  const langToId = asr.model.generation_config?.lang_to_id;
+  if (!langToId) return null;
+  const { input_features } = await asr.processor(audio);
+  const start = asr.model.generation_config.decoder_start_token_id;
+  const decoder_input_ids = new Tensor('int64', BigInt64Array.from([BigInt(start)]), [1, 1]);
+  const { logits } = await asr.model({ input_features, decoder_input_ids });
+  // real numbers only (a half-float output arrives as raw bits where Float16Array is missing)
+  const ok = logits.data instanceof Float32Array || (typeof Float16Array !== 'undefined' && logits.data instanceof Float16Array);
+  return ok ? languageProbs(logits.data, langToId) : null;
+}
 
 self.onmessage = async (e) => {
   const msg = e.data;
@@ -39,9 +55,18 @@ self.onmessage = async (e) => {
     try {
       const audio = msg.rate === 16000 ? msg.audio
         : resample(msg.audio, msg.rate, 16000, Math.round((msg.audio.length * 16000) / msg.rate));
-      // no language: Whisper detects it (transcribed lyrics for a song with no lyrics found)
-      const { text } = await asr(audio, { task: 'transcribe', ...(msg.language ? { language: msg.language } : {}) });
-      self.postMessage({ type: 'text', id: msg.id, text: text || '' });
+      // no language: detected from the singing (transcribed lyrics for a song with no lyrics
+      // found); transformers.js itself would transcribe as English
+      let language = msg.language || null;
+      if (!language) {
+        if (vote.key !== (msg.song ?? null)) vote = new LanguageVote(msg.song ?? null);
+        if (!vote.settled) {
+          try { const probs = await detectLanguage(audio); if (probs) vote.add(probs); } catch { /* transcribe anyway */ }
+        }
+        language = vote.best;
+      }
+      const { text } = await asr(audio, { task: 'transcribe', ...(language ? { language } : {}) });
+      self.postMessage({ type: 'text', id: msg.id, text: text || '', language });
     } catch (err) {
       self.postMessage({ type: 'text', id: msg.id, text: '', error: String(err && err.message || err) });
     }

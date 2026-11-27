@@ -64,6 +64,9 @@ test('languageHint', () => {
   assert.equal(languageHint(timed(['こんにちは世界'])), 'japanese');
   assert.equal(languageHint(timed(['富士山下的風景'])), 'chinese');
   assert.equal(languageHint(timed(EN)), 'english');
+  // other Latin-script lyrics aren't transcribed as English (made-up lines)
+  assert.equal(languageHint(timed(['Bailamos toda la noche en la ciudad', 'y el corazón no quiere parar'])), 'spanish');
+  assert.equal(languageHint(timed(['Wir tanzen durch die Nacht'])), null);
 });
 
 test('two-line chorus repeated three times: every occurrence can be matched', () => {
