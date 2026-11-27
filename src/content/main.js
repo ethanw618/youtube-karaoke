@@ -842,8 +842,13 @@ function mount() {
   st.overlay.setBand(st.band);
   st.panel = new Panel(player, {
     onParams(p) {
+      const duets = st.params.duets;
       st.params = { ...st.params, ...p };
       send({ type: M.PARAMS_SET, params: p });
+      // duet singers turned on or off: the lyrics shown again, coloured by singer or not
+      if ('duets' in p && !!p.duets !== !!duets && st.found?.hasLines && !st.transcribed) {
+        applyLyrics({ ...st.found.res, autoOffset: st.autoOffset }, st.found.mayNotMatch);
+      }
     },
     onOffset(d) {
       st.offset = d === 'reset' ? 0 : Math.round((st.offset + d) * 10) / 10;
@@ -1085,10 +1090,14 @@ function toLines(res) {
 
 function applyLyrics(res, mayNotMatch, title = getVideoTitle()) {
   // duets: "男：" / "女：" / a singer's name marks who sings (taken out of the text, coloured)
-  const lines = singerMarks(toLines(res), res?.track?.artistName);
+  const marked = singerMarks(toLines(res), res?.track?.artistName);
+  // duet singers off (the default, as telling them apart isn't reliable yet): marks still taken
+  // out of the text, but no line is coloured or labelled
+  const duets = !!st.params.duets;
+  const lines = duets ? marked : marked.map(({ singer, ...l }) => l);
   // no marks, but two singers: their lines told apart by pitch as they're heard (updateVoices)
   st.marked = lines.some((l) => l.singer);
-  st.voices = lines.length && (st.marked || isDuet(res?.track?.artistName, title)) ? [] : null;
+  st.voices = duets && lines.length && (st.marked || isDuet(res?.track?.artistName, title)) ? [] : null;
   st.voiceCentres = null;
   pitch.clear();
   prints.clear();

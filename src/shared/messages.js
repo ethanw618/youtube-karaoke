@@ -52,4 +52,4 @@ export const PING = 'kk:ping'; // {} → true
 export const MIC_RETRY = 'offscreen:mic-retry'; // {}
 
 /** @typedef {{ strength: number, micOn: boolean, micGain: number, reverb: number, engine: 'ai'|'classic', autoSync: boolean }} Params */
-export const DEFAULT_PARAMS = { strength: 1, micOn: true, micGain: 1, reverb: 0.85, engine: 'ai', autoSync: true, aiTiming: true };
+export const DEFAULT_PARAMS = { strength: 1, micOn: true, micGain: 1, reverb: 0.85, engine: 'ai', autoSync: true, aiTiming: true, duets: false };

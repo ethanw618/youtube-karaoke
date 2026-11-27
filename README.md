@@ -61,6 +61,10 @@ away from the speakers to avoid howling.
 
 ## Notes
 
+- Duets: with **Duet singers (experimental)** on in the panel (off by default), each singer's lines
+  are coloured and labelled where the singer changes: 男 / 女 / 合 for Chinese, Japanese or Korean
+  lyrics, M / F / Both for others. Lyrics that mark their singers ("男：") are labelled from the
+  marks; other duets are told apart by voice as they're heard, which isn't reliable yet.
 - Vocal removal is the classic center-cancel method: it works on stereo mixes with a centered
   vocal, keeps the bass, and leaves some vocal echo. Mono videos show a warning.
 - The vocal remover is swappable (`src/audio/engines/registry.js`). To try the buffered test
