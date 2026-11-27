@@ -95,3 +95,13 @@ test('the native host stops when Chrome closes the connection', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("installer: the launcher's paths stay one word whatever the folder is called", async () => {
+  const { shQuote, batQuote } = await import('../party/install.mjs');
+  const { execFileSync } = await import('node:child_process');
+  for (const odd of ["/Users/x/it's mine", '/Users/x/$(touch pwned)', '/Users/x/`id`', '/Users/x/"quoted" dir']) {
+    // sh hands the quoted word back exactly, running nothing in it
+    assert.equal(execFileSync('/bin/sh', ['-c', `printf %s ${shQuote(odd)}`]).toString(), odd);
+  }
+  assert.equal(batQuote('C:\\\\Users\\\\100%\\\\node.exe'), '"C:\\\\Users\\\\100%%\\\\node.exe"');
+});

@@ -96,18 +96,24 @@ function stableNode() {
   return process.execPath;
 }
 
+/** A path as one word for sh: in single quotes (a quote in it closed, escaped, reopened). */
+export const shQuote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+/** …and for a .bat line: in double quotes (which Windows paths can't hold), % doubled. */
+export const batQuote = (s) => `"${String(s).replace(/%/g, '%%')}"`;
+
 function writeLauncher(root) {
   const dir = dataDir();
   mkdirSync(dir, { recursive: true });
   const host = path.join(root, 'party', 'native-host.mjs');
   if (process.platform === 'win32') {
     const file = path.join(dir, 'party-host.bat');
-    writeFileSync(file, `@echo off\r\n"${stableNode()}" "${host}" %*\r\n`);
+    writeFileSync(file, `@echo off\r\n${batQuote(stableNode())} ${batQuote(host)} %*\r\n`);
     return file;
   }
   const file = path.join(dir, 'party-host');
   // Chrome starts it with almost no environment: this computer's Node, by its full path
-  writeFileSync(file, `#!/bin/sh\nexec "${stableNode()}" "${host}" "$@"\n`);
+  // (quoted so a folder named with $, ` or " is still just a folder)
+  writeFileSync(file, `#!/bin/sh\nexec ${shQuote(stableNode())} ${shQuote(host)} "$@"\n`);
   chmodSync(file, 0o755);
   return file;
 }

@@ -20,6 +20,7 @@ import { searchYouTube } from './youtube-search.mjs';
 const HOST_SEEN_MS = 10000; // the karaoke tab counts as connected this long after its last sync
 const MAX_INBOX = 200;
 const RATE = { windowMs: 60000, max: 30 }; // requests per phone (IP) per minute
+const RATE_SWEEP_AT = 256; // phones remembered before the quiet ones are dropped
 const PHONE_PAGE = fileURLToPath(new URL('./phone.html', import.meta.url));
 
 /** This computer's address on the local network (Wi-Fi or Ethernet), as phones reach it. */
@@ -79,9 +80,13 @@ export function startPartyServer({ port = PARTY_PORT, host = null, secret, noTit
 
   function limited(ip) {
     const now = Date.now();
+    // phones that have gone quiet are forgotten, so the table only holds the last minute's
+    if (hits.size > RATE_SWEEP_AT) {
+      for (const [k, ts] of hits) if (!ts.length || now - ts[ts.length - 1] >= RATE.windowMs) hits.delete(k);
+    }
     const recent = (hits.get(ip) || []).filter((t) => now - t < RATE.windowMs);
     recent.push(now);
-    hits.set(ip, recent);
+    hits.set(ip, recent.slice(-(RATE.max + 1)));
     return recent.length > RATE.max;
   }
 
