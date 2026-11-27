@@ -146,8 +146,8 @@ function plausibleWords(line, next) {
   return !all || fast <= FAST_MAX_SHARE * all;
 }
 
-/** About how many syllables a word has, for how fast it can be sung. */
-function syllables(word) {
+/** About how many syllables some text has, for how fast it can be sung. */
+export function syllables(word) {
   const latin = (word.match(/\p{Script=Latin}/gu) || []).length;
   const other = (word.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) || []).length;
   return latin / LATIN_LETTERS_PER_SYLLABLE + other;

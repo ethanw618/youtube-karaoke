@@ -7,6 +7,7 @@
 import { pipeline, env, Tensor } from '../../vendor/transformers/transformers.min.js';
 import { resample } from './ai/dsp.js';
 import { LanguageVote, languageProbs } from './language-vote.js';
+import { maxTokensFor, isLoop, collapseRepeats } from './whisper-loop.js';
 
 const MODEL = 'onnx-community/whisper-small';
 env.backends.onnx.wasm.wasmPaths = new URL('../../vendor/transformers/', import.meta.url).href;
@@ -27,6 +28,21 @@ async function detectLanguage(audio) {
   // real numbers only (a half-float output arrives as raw bits where Float16Array is missing)
   const ok = logits.data instanceof Float32Array || (typeof Float16Array !== 'undefined' && logits.data instanceof Float16Array);
   return ok ? languageProbs(logits.data, langToId) : null;
+}
+
+/**
+ * Transcribes one chunk (16 kHz). Output stuck repeating a phrase (whisper-loop.js) is decoded
+ * again with no 3 tokens repeated; still a loop, its repeats are cut to two.
+ */
+async function transcribe(audio, language) {
+  const sec = audio.length / 16000;
+  const cap = maxTokensFor(sec);
+  const opts = { task: 'transcribe', max_new_tokens: cap, ...(language ? { language } : {}) };
+  const loop = (text) => isLoop({ text, sec, cap, tokens: asr.tokenizer.encode(text, { add_special_tokens: false }).length });
+  let { text = '' } = await asr(audio, opts);
+  if (!loop(text)) return text;
+  ({ text = '' } = await asr(audio, { ...opts, no_repeat_ngram_size: 3 }));
+  return loop(text) ? collapseRepeats(text) : text;
 }
 
 self.onmessage = async (e) => {
@@ -65,8 +81,8 @@ self.onmessage = async (e) => {
         }
         language = vote.best;
       }
-      const { text } = await asr(audio, { task: 'transcribe', ...(language ? { language } : {}) });
-      self.postMessage({ type: 'text', id: msg.id, text: text || '', language });
+      const text = await transcribe(audio, language);
+      self.postMessage({ type: 'text', id: msg.id, text, language });
     } catch (err) {
       self.postMessage({ type: 'text', id: msg.id, text: '', error: String(err && err.message || err) });
     }
