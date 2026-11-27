@@ -7,8 +7,9 @@ Turns a YouTube music video into karaoke:
 - **Hong Kong KTV-style lyrics** are drawn over the video: two alternating lines with a blue sweep
   that follows each word when the lyrics have word timing. Lyrics come from
   [LRCLIB](https://lrclib.net), and line up with the singing by themselves.
-- **A song queue** you fill from any YouTube page, or from **phones in the room** by scanning a QR
-  code. The next song is got ready while the current one plays, so there's no wait between songs.
+- **A song queue** you fill from any YouTube page, or from **phones in the room**: they scan a QR
+  code, with nothing to install. The next song is got ready while the current one plays, so
+  there's no wait between songs, even when you skip.
 
 All audio stays on your computer.
 
@@ -37,7 +38,8 @@ away from the speakers to avoid howling.
 The **Karaoke** button in the top-right of the video opens the panel:
 
 - **Vocal remover**: AI (default) or Classic, and how much of the singer's voice to keep.
-- **Microphone**: on/off, volume and reverb.
+- **Microphone**: on/off, which mic (it remembers your pick, and uses the default mic while that one
+  is unplugged), volume and reverb.
 - **Lyrics**: auto-sync, AI word timing, ±0.5 s fine-tuning (saved per video), a band to hide
   lyrics printed in the video, and a lyrics search if the automatic match is wrong. With no lyrics
   found, it can transcribe the singing instead.
@@ -81,38 +83,36 @@ The **Karaoke** button in the top-right of the video opens the panel:
 
 ### Phones (QR code)
 
-People in the room can add songs and use the controls from their phones, over your Wi-Fi.
+People in the room add songs and use the controls from their phones. Nothing to install:
 
-**With the relay** (`RELAY_URL` set in `src/shared/relay-config.js`; [relay/README.md](relay/README.md)
-deploys it), there's nothing to install: press **📱 Start phone queue** in the Karaoke panel and
-phones scan the QR code. The relay only introduces each phone to this computer; then they talk
-directly over the Wi-Fi, and the room's secret never reaches it.
-
-**Without it**, phones use a small server on this computer instead:
-
-1. **Once**: in the `youtube-karaoke` folder, open `party` and double-click
-   **Install phone queue.command** (macOS; if it says it's from an unidentified developer,
-   right-click it and choose **Open**). On Linux or Windows, run `npm run party:install` in the
-   folder. It needs [Node.js](https://nodejs.org) 18 or newer, and lets Chrome start the phone
-   queue's small server on this computer. Run it again if you move the folder or reinstall Node.
-2. In the Karaoke panel, press **📱 Start phone queue**. It shows a QR code, and **Show QR on the
-   video** puts it big on the screen. It stops with **Stop phone queue**, when karaoke is turned
-   off, or when Chrome closes. The first time, macOS may ask whether Node can accept incoming
-   connections: allow it.
-3. **On a phone** on the same Wi-Fi, scan the code and type a name. Search for a song and tap
+1. In the Karaoke panel, press **📱 Start phone queue**. It shows a QR code; **Show QR on the
+   video** puts it big on the screen for the room.
+2. **On a phone** on the same Wi-Fi, scan the code and type a name. Search for a song and tap
    **Add**, or paste a YouTube link (in the YouTube app: Share → Copy link).
+3. **Stop phone queue** stops it, and so does turning karaoke off or closing Chrome.
 
 - **Taking turns**: phones' songs take turns, everyone's first song before anyone's second. Songs
   queued on the karaoke screen count as one more singer, and the screen can still reorder anything.
 - **Controls**: phones get pause or play, skip, play next, reorder, remove and Random order. Anyone
   with the room's QR code can use them.
-- **The room's secret**: it's in the QR code, and lasts 12 hours, so phones stay in when the server
-  restarts. Without it a phone can't see or add anything, and only this computer's karaoke tab
-  collects the requests.
-- **What leaves your network**: the server sends phones' searches to YouTube and looks up pasted
-  videos' titles there; phones load thumbnails from YouTube. Nothing else does.
-- **From a terminal instead**: `npm run party` runs the same server
-  (`npm run party -- --new-room` for a new QR code).
+- **How phones connect**: the QR code opens a page on a small relay (a Cloudflare Worker,
+  [relay/](relay/README.md)). It only introduces each phone to this computer; then they talk
+  directly over the Wi-Fi (WebRTC). Songs, searches and controls never pass through it.
+- **The room's secret**: it's in the QR code after the `#`, which browsers never send to a server,
+  so the relay never sees it. A phone must show it to this computer before anything is answered.
+  It lasts 12 hours, so phones stay in if the karaoke restarts.
+- **What leaves your network**: the relay sees that a phone joined a room; this computer sends
+  phones' searches to YouTube and looks up pasted videos' titles there; phones load thumbnails from
+  YouTube. Wi-Fi that keeps devices apart (hotels, some offices) blocks the direct connection.
+
+**Without the internet** (or without the relay), phones can use a small server on this computer
+instead. In the extension's service-worker console run `chrome.storage.local.set({ relayUrl: '' })`
+(and `chrome.storage.local.remove('relayUrl')` to go back), then once: in the `youtube-karaoke`
+folder, open `party` and double-click **Install phone queue.command** (macOS; if it says it's from
+an unidentified developer, right-click it and choose **Open**), or run `npm run party:install`
+(Linux, Windows). It needs [Node.js](https://nodejs.org) 18 or newer. **Start phone queue** then
+starts that server; the first time, macOS may ask whether Node can accept incoming connections:
+allow it. (`npm run party` runs it in a terminal instead.)
 
 ## Develop
 
@@ -129,7 +129,10 @@ directly over the Wi-Fi, and the room's secret never reaches it.
   run `chrome.storage.local.set({ devEngine: 'classic-buffered-test' })` in the extension's
   service-worker console, and `chrome.storage.local.remove('devEngine')` to undo it.
 - Design: `docs/specs/`. Build plan: `docs/superpowers/plans/`.
-- Release: push a version tag (`git tag v0.4.0 && git push origin v0.4.0`). GitHub Actions runs the
+- The phone queue's relay is `relay/` (deploy: [relay/README.md](relay/README.md)); the extension
+  uses the address in `src/shared/relay-config.js`. A fork deploys its own and sets it there.
+- Release: bump the version in `manifest.json` and `package.json`, then push a version tag
+  (`git tag v0.5.0 && git push origin v0.5.0`). GitHub Actions runs the
   tests and attaches `youtube-karaoke.zip` (built by `scripts/package.sh`) to the release; the
   download button always gets the newest one.
 
