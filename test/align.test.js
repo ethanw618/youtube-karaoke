@@ -865,3 +865,28 @@ test("a timed line isn't cut short by a later line timed before it", () => {
   const out = displayLines(lines, timed, 0);
   assert.equal(out[0].end, 12);
 });
+
+test('until lines agree, a faint line far from the shift it was given is rejected; a clear one is kept', () => {
+  // What is Love: a faint line matched 6 s off the saved shift, to the first lines' singing, and
+  // became the shift for every line. (Made-up lines.)
+  const song = [
+    { start: 2, end: 6, text: 'Hold my hand and sing with me' },
+    { start: 6, end: 10, text: 'My river and my roads, my sunshine' },
+    { start: 10, end: 14, text: 'Under lanterns burning low' },
+    { start: 14, end: 18, text: 'We ride along the silver shore' },
+  ];
+  const sungAt = (weak) => {
+    const live = new LiveTiming(song);
+    feed(live, [{ start: 12, end: 16, text: song[3].text }], 0, 0, 25, { weak: () => weak }); // d = −2
+    live.run({ hintD: 5 });
+    return live;
+  };
+  const faint = sungAt(true);
+  assert.equal(faint.timed.has(3), false);
+  assert.equal(faint.tried.get(3)?.reason, 'far');
+  assert.ok(Math.abs(sungAt(false).timed.get(3)?.start - 12) < 0.5); // clear: may move it
+  const near = new LiveTiming(song);
+  feed(near, [{ start: 12, end: 16, text: song[3].text }], 0, 0, 25, { weak: () => true });
+  near.run({ hintD: 0 }); // within 4 s of the hint
+  assert.ok(Math.abs(near.timed.get(3)?.start - 12) < 0.5);
+});

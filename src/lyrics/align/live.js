@@ -52,6 +52,11 @@ const SQUEEZE = 0.35; // syllables spread over less than this share of the line:
 // elsewhere (auto-sync), narrow once lines timed here agree on it. A repeated chorus 20 s on is
 // otherwise matched to this one's singing (Gee's second chorus kept matching the third).
 const NEAR = 25, NEAR_KNOWN = 4;
+// s: until lines timed here agree, a faint line may land at most this far from the shift it was
+// given (auto-sync's, or the one saved from an earlier play: accurate to a few seconds); only a
+// clear one may land farther (What is Love: a faint line matched to the first lines' singing, 6 s
+// off, became the shift for every line and replaced the saved one)
+const HINT_TOL = 4;
 const KEEP = 120; // s of frames remembered
 const MIN_HEARD = 3; // s of frames a window needs
 const HOLD_MAX = 2.5; // s: a syllable sweeps until the next one starts, but at most this long
@@ -310,6 +315,10 @@ export class LiveTiming {
       // shift puts them: the same words sung elsewhere (This Is America: a short line timed
       // clearly 5.8 s early, at an earlier line's identical words, before the lines between)
       if (known !== null && this.#outOfOrder(i, start, known)) { reject('order'); continue; }
+      if (known === null && hintD !== null && Math.abs(dLine - hintD) > HINT_TOL && mean < STRONG_LINE_LOGP) {
+        reject('far');
+        continue;
+      }
       if (known !== null && Math.abs(dLine - known) > MAX_JUMP && mean < STRONG_LINE_LOGP) {
         const prev = this.farLines.get(i - 1);
         if (mean >= EDIT_MIN_LOGP) this.farLines.set(i, { d: dLine, timing });
