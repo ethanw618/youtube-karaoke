@@ -6,12 +6,21 @@ the video (two alternating lines with a blue sweep). Lyrics come from [LRCLIB](h
 When LRCLIB has word timing for a song, the sweep follows each word (for Chinese songs, usually each
 phrase); the panel then shows "(word timing)" after the song name. Otherwise it sweeps evenly across each line.
 
-## Load it
+## Install
 
-1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick this folder.
-2. A setup page opens. Click **Allow microphone** and check that the level bar moves.
-3. Open a YouTube music video and click the extension's toolbar icon. The badge shows **ON**.
+[![Download for Chrome](https://img.shields.io/badge/Download-for%20Chrome-4285F4?style=for-the-badge&logo=googlechrome&logoColor=white)](https://github.com/ethanw618/youtube-karaoke/releases/latest/download/youtube-karaoke.zip)
+
+1. Click **Download for Chrome** above and unzip the file. You get a `youtube-karaoke` folder.
+2. Open `chrome://extensions`, turn on **Developer mode** (top right), click **Load unpacked**, and pick
+   that folder.
+3. A setup page opens. Click **Allow microphone** and check that the level bar moves.
+4. Open a YouTube music video and click the extension's toolbar icon. The badge shows **ON**.
    Click it again to turn karaoke off.
+
+Chrome installs extensions in one click only from the Chrome Web Store, so this takes the few steps
+above. Keep the folder where it is: Chrome loads the extension from it. To update, download the new
+zip, replace the folder's contents, and click the reload arrow on the extension's card in
+`chrome://extensions`. (From a clone of this repository, pick the repository folder instead.)
 
 The **Karaoke** button in the top-right of the video opens the controls: vocal removal amount, mic
 on/off and volume, reverb, lyrics timing (±0.5 s), a band to hide lyrics printed in the video, and
@@ -54,6 +63,9 @@ away from the speakers to avoid howling.
   (`python3 -m http.server 8737`) and open `http://127.0.0.1:8737/dev/overlay-demo.html`
   (add `?t=13` to freeze at a time, `?words` for the word-timed sample).
 - Design: `docs/specs/`. Build plan: `docs/superpowers/plans/`.
+- Release: push a version tag (`git tag v0.2.0 && git push origin v0.2.0`). GitHub Actions runs the
+  tests and attaches `youtube-karaoke.zip` (built by `scripts/package.sh`) to the release; the
+  download button always gets the newest one.
 
 ## License
 

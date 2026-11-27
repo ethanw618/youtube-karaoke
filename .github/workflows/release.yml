@@ -1,0 +1,22 @@
+# On a version tag (v0.2.0, …): run the tests, then publish a release with the installable zip.
+# The README's download link always points at the newest release's zip.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: node scripts/check-manifest.mjs
+      - run: sh scripts/package.sh
+      - run: gh release create "$GITHUB_REF_NAME" dist/youtube-karaoke.zip --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
