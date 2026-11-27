@@ -255,3 +255,38 @@ test("a voice print overrules a pitch well inside the other voice's range only w
   assert.ok(print[n] < -0.1 && print[n] > -0.4, `the unclear one: ${print[n]}`);
   assert.deepEqual(voice.slice(n), ['high', 'low', 'low']);
 });
+
+// a voice print whose male→female score (gender-print.js) is `score`
+const scored = (score, k) => {
+  const n = Math.hypot(...GENDER_DIR), u = GENDER_DIR.map((v) => v / n);
+  const e = u.map((_, j) => (j === k % u.length ? 1 : 0)), d = e.reduce((s, v, j) => s + v * u[j], 0);
+  const w0 = e.map((v, j) => v - d * u[j]), wn = Math.hypot(...w0), w = w0.map((v) => v / wn);
+  const c = (score + GENDER_MID) / n, s = Math.sqrt(1 - c * c);
+  return u.map((v, j) => c * v + s * w[j]);
+};
+import { GENDER_MID } from '../src/lyrics/gender-print.js';
+
+test("a duet's two singers, by which of them sounds more like a woman, whatever their pitch", () => {
+  // APT.: Rosé and Bruno Mars both sing at 296–391 Hz, and her prints score near a man's (0.00
+  // against his −0.09): the woman is the one who sounds more like one
+  const him = (f0, k) => ({ ...withHarm(solo(f0, 0, k), 0, -7), print: scored(-0.12, k) });
+  const her = (f0, k) => ({ ...withHarm(solo(f0, 0, k), 0, -7), print: scored(-0.01, k) });
+  const feats = [him(300, 0), her(145, 1), him(150, 2), her(320, 3), him(310, 4), her(155, 5), him(140, 6), her(300, 7)];
+  assert.deepEqual(voicesFromLines(feats).voice, ['low', 'high', 'low', 'high', 'low', 'high', 'low', 'high']);
+});
+
+test("a rough line that sounds as much like her as her own lines is hers alone, not both", () => {
+  // APT.: Rosé's half-spoken chant reads rough and barely pitched, as two voices at once do; but
+  // both together sound like the man (a mix's print leans his way)
+  const him = (f0, k) => ({ ...withHarm(solo(f0, 0, k), 0, -7), print: scored(-0.12, k) });
+  const her = (f0, k) => ({ ...withHarm(solo(f0, 0, k), 0, -7), print: scored(-0.01, k) });
+  const rough = (score, k) => ({ ...withHarm(solo(240, 0, k), 0, -7), dip: 0.12, pitched: 0.22, print: scored(score, k) });
+  const feats = [him(150, 0), her(300, 1), him(160, 2), her(320, 3), him(145, 4), her(310, 5), rough(0, 6), rough(-0.08, 7)];
+  assert.deepEqual(voicesFromLines(feats).voice.slice(6), ['high', 'both']);
+});
+
+test("a voice's own breath between its harmonics isn't another voice an octave below", () => {
+  // shr −4.5 and up with him an octave below her (十分愛: −4.2); a breathy voice alone, −5 to −4.6
+  const feats = [...pairs, withHarm(solo(300, -1, 40), 0, -4.8), withHarm(solo(300, -1, 41), 0, -4.2)];
+  assert.deepEqual(voicesFromLines(feats).voice.slice(8), ['high', 'both']);
+});

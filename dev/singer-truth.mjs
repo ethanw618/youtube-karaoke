@@ -2,7 +2,8 @@
 //   <song>-ktv-colours.txt    a KTV video's subtitle colours over time ("t blue red green" pixel
 //                             counts every 0.25 s): a line's truth is the colour its sweep added
 //   <song>-lyric-colours.txt  a colour-coded lyric video's static text ("t low high both" ink
-//                             pixel counts every 0.25 s): a line's truth is the colour shown while sung
+//                             pixel counts every 0.25 s), or which singers' portraits are lit (1000
+//                             in each lit column): a line's truth is the colour shown while sung
 //   <song>-truth.json         per line index: "low" | "high" | "both" (what's known; wins)
 import fs from 'node:fs';
 
@@ -40,5 +41,11 @@ export function singerTruth(song) {
     if (lo >= 0.3 && hi >= 0.3) return 'pair';
     return lo > hi ? 'low' : 'high';
   };
-  return (i, span) => known[i] ?? (!span ? null : ktvRows ? ktv(span[0], span[1]) : lyricRows ? lyricText(span[0], span[1]) : null);
+  // (both singing over a line with a bracketed part: its bracket is the other singer's, so either
+  // singer for the line is right, as for a KTV pair)
+  const check = fs.existsSync(new URL(`${song}-check.json`, MEDIA)) ? JSON.parse(fs.readFileSync(new URL(`${song}-check.json`, MEDIA))) : null;
+  return (i, span) => {
+    const t = known[i] ?? (!span ? null : ktvRows ? ktv(span[0], span[1]) : lyricRows ? lyricText(span[0], span[1]) : null);
+    return t === 'both' && check?.lines[i]?.bracket ? 'pair' : t;
+  };
 }

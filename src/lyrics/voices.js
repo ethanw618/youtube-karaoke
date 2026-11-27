@@ -104,8 +104,9 @@ const TOGETHER_REL = 1.2;
 const TONE_SURE = 2;
 // Both an octave apart sound, to the pitch tracker, like one clean voice (十分愛's KTV video marks
 // 11 such lines 合): her an octave above him lifts every second one of his overtones (lift: 0.5–2
-// against −0.3–0.2 alone), him below her puts energy between hers (shr: −5 and up against −6 to −8).
-const OCTAVE_LIFT = 0.45, OCTAVE_SHR = -5;
+// against −0.3–0.2 alone), him below her puts energy between hers (shr: −4.5 and up against −6 to
+// −8; a breathy voice alone, as in APT. and Die With A Smile, reads −5 to −4.6).
+const OCTAVE_LIFT = 0.45, OCTAVE_SHR = -4.5;
 // Voice prints (cosine): a line whose print is nearer one voice's than the other's by this much is
 // that singer's, whatever its pitch (隔離: his lines −0.5 to −0.7, hers +0.3 to +0.6; him singing
 // high at 2:45, 232 Hz: −0.52); two voices whose prints are this alike can't be told by them.
@@ -116,16 +117,27 @@ const PRINT_OVER = 0.4;
 // Hz: a first guess, before the duet's own voices are known (men mostly sing below, women above)
 const GUESS_LOW = 180, GUESS_HIGH = 270;
 // …unless the line's voice print clearly sounds like a man's or a woman's, by this much along the
-// direction from men's prints to women's (gender-print.js, from dev/gender-prints.mjs: each duet's
-// lines scored by a direction learned from the other three, −0.16 to +0.20, 74 of 80 on the right
-// side; Bruno Mars singing at 240–415 Hz, −0.04 to −0.14)
+// direction from men's prints to women's (gender-print.js, from dev/gender-prints.mjs: across 8
+// duets, each scored by a direction learned from the other 7, 170 of 189 solo lines on the right
+// side of the middle; Bruno Mars singing at 240–415 Hz, −0.04 to −0.14)
 const GENDER_SURE = 0.05;
-const genderOf = (print) => {
+const genderScore = (print) => {
   if (!print || print.length !== GENDER_DIR.length) return null;
   const n = Math.hypot(...print) || 1;
-  const g = print.reduce((s, x, j) => s + (x / n) * GENDER_DIR[j], 0) - GENDER_MID;
-  return g <= -GENDER_SURE ? 'low' : g >= GENDER_SURE ? 'high' : null;
+  return print.reduce((s, x, j) => s + (x / n) * GENDER_DIR[j], 0) - GENDER_MID;
 };
+const genderOf = (print) => {
+  const g = genderScore(print);
+  return g === null ? null : g <= -GENDER_SURE ? 'low' : g >= GENDER_SURE ? 'high' : null;
+};
+// Once the two voices are known, the singer of each line is told by that score against this
+// duet's own two singers': their typical scores apart by this much, the line goes to the nearer.
+// (Across 8 duets, each scored by a direction learned from the other 7, the two singers' lines
+// separate almost perfectly within a song, though a woman's may score as low as 0: Rosé, Lady Gaga.)
+const GENDER_APART = 0.06;
+// A mix of both voices scores like the man's: a line as rough as a mix but scoring this far from
+// the middle towards the woman's typical score (of the way there) is hers alone (Rosé's chant)
+const GENDER_HERS = 0.75;
 
 /**
  * Each line's voice from what its singing sounds like: 'low' / 'high' (by voice print, else by
@@ -191,9 +203,24 @@ export function voicesFromLines(feats, { bracket = [] } = {}) {
     const dist = (a, b) => Math.sqrt(a.reduce((s, v, j) => s + (v - b[j]) ** 2, 0));
     feats.forEach((f, i) => { if (f?.tone) { const v = z(f.tone); tone[i] = Math.round((dist(v, cHigh) - dist(v, cLow)) * 100) / 100; } });
   }
+  // the two singers' typical scores (1-D k-means over the lines sung alone)
+  const gs = solo.filter((i) => !together(feats[i], i)).map((i) => genderScore(feats[i].print)).filter((g) => g !== null);
+  let gMid = null, gHer = null;
+  if (gs.length >= 2 * MIN_GROUP) {
+    let a = Math.min(...gs), b = Math.max(...gs);
+    for (let it = 0; it < 20; it++) {
+      const A = gs.filter((g) => g - a <= b - g), B = gs.filter((g) => g - a > b - g);
+      if (!A.length || !B.length) break;
+      a = A.reduce((x, y) => x + y) / A.length;
+      b = B.reduce((x, y) => x + y) / B.length;
+    }
+    if (b - a >= GENDER_APART) { gMid = (a + b) / 2; gHer = b; }
+  }
   const voice = feats.map((f, i) => {
     if (!f) return null;
-    if (together(f, i)) return 'both';
+    const g = gMid === null ? null : genderScore(f.print);
+    if (together(f, i)) return g !== null && !octave(f) && g >= gMid + GENDER_HERS * (gHer - gMid) ? 'high' : 'both';
+    if (g !== null) return g > gMid ? 'high' : 'low';
     const v = Math.log(f.f0);
     if (print[i] !== null) {
       const deepOther = print[i] > 0 ? v <= (lo + mid) / 2 : v >= (hi + mid) / 2;
