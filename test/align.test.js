@@ -967,3 +967,21 @@ test('after a jump back in the video, the newly heard singing is aligned, not th
   live.run();
   assert.ok(Math.abs(live.timed.get(1)?.start - 12) < 0.5, String(live.timed.get(1)?.start));
 });
+
+import { silentSpan } from '../src/lyrics/align/display.js';
+
+test('a line heard all through with nobody singing is left out (not swept through the silence)', () => {
+  // Just the Two of Us: the lyric file crams chorus lines into 10 s of a sax solo (made-up lines)
+  const lines = [
+    { start: 10, end: 13, text: 'sung here' },
+    { start: 13, end: 13.3, text: 'crammed one' },
+    { start: 13.3, end: 13.6, text: 'crammed two' },
+    { start: 20, end: 23, text: 'sung again' },
+  ];
+  const sung = (t) => (t < 13 || t >= 20 ? 0.08 : 0.002);
+  const level = (t) => (t <= 25 ? sung(t) : undefined); // heard up to 25 s
+  const out = displayLines(lines, new Map(), 0, { level });
+  assert.deepEqual(out.map((l) => !!l.skip), [false, true, true, false]);
+  assert.equal(silentSpan(13, 13.3, (t) => (t < 13.2 ? 0.002 : undefined)), false); // not heard enough yet
+  assert.equal(silentSpan(13, 16, (t) => (t < 15 ? 0.002 : 0.01)), false); // someone sings in it
+});

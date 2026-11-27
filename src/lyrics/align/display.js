@@ -117,6 +117,26 @@ export function voicedSpan(start, end, level) {
   return [s0, Math.max(e0, s0 + 0.3)];
 }
 
+const SILENT = 0.008; // separated vocals' loudness below this all through: nobody sings
+const HEARD_SHARE = 0.8; // of a line's frames heard before it may count as silent
+
+/**
+ * Whether [start, end) was heard and nobody sang in it. Just the Two of Us: the lyric file crams
+ * 16 chorus lines into 10 s of a sax solo, and they raced past while nothing was sung.
+ */
+export function silentSpan(start, end, level) {
+  const k0 = Math.round(start * STEP), k1 = Math.round(end * STEP);
+  if (k1 <= k0) return false;
+  let heard = 0;
+  for (let k = k0; k < k1; k++) {
+    const v = level(k / STEP);
+    if (v === undefined) continue;
+    if (v >= SILENT) return false;
+    heard++;
+  }
+  return heard >= HEARD_SHARE * (k1 - k0);
+}
+
 export function trimToVoice(t, level) {
   const thr = t.words?.length ? quietLevel(t.start, t.end, level) : null;
   if (thr === null) return t;
@@ -161,6 +181,8 @@ export function displayLines(lines, timed, shift, { shown = null, now = -Infinit
     if (t) return { ...l, start: t.start, end: Math.max(t.end, t.start + 0.1), words: t.words, timed: true };
     const words = l.words ? l.words.map((w) => ({ ...w, start: w.start + shift, end: w.end + shift })) : l.words;
     let start = l.start + shift, end = l.end + shift;
+    // nobody sings while it would show: left out, not swept through the silence
+    if (level && silentSpan(start, end, level)) return { ...l, start, end, words, timed: false, skip: true };
     // swept evenly: only over its main singing, not the silence or backing vocals around it
     if (level && !words) [start, end] = voicedSpan(start, end, level);
     return { ...l, start, end, words, timed: false };

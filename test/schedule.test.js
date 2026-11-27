@@ -250,3 +250,12 @@ test('duet singers off: pairs still show together, but no colour or label', () =
   assert.ok(at3.every((x) => x.pair && x.singer === null));
   assert.ok(at3[1].sweep.charIndex >= 0); // the bracketed part lights up as it's sung
 });
+
+test('lines nobody sings are left out; the next one sung starts a new run, with its countdown', () => {
+  // Just the Two of Us: the lyric file crams chorus lines into a sax solo (made-up lines)
+  const lines = [L(5, 8, 'a', true), L(8, 11, 'b'), { ...L(11, 11.3, 'c'), skip: true }, { ...L(11.3, 11.6, 'd'), skip: true }, L(20, 23, 'e')];
+  const s = buildSchedule(lines);
+  assert.deepEqual(s.items.map((i) => i.index), [0, 1, 4]);
+  assert.equal(s.countdowns.length, 2); // before 'a', and before 'e' after the silence
+  assert.deepEqual(buildSchedule([{ ...L(1, 2), skip: true }]).items, []);
+});

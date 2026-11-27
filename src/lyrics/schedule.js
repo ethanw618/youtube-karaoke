@@ -48,10 +48,16 @@ function placeFree(line, cap, floor = line.end) {
  */
 export function buildSchedule(lines, { leadSec = 4, holdSec = 1, singers = true } = {}) {
   const runs = [];
+  // lines nobody sings (display.js silentSpan) aren't shown; the next one sung starts a new run,
+  // with its countdown, as after any break
+  let skipped = false;
   lines.forEach((line, index) => {
-    if (line.breakBefore || runs.length === 0) runs.push([]);
+    if (line.skip) { skipped = true; return; }
+    if (line.breakBefore || skipped || runs.length === 0) runs.push([]);
+    skipped = false;
     runs[runs.length - 1].push({ line, index });
   });
+  if (!runs.length) return { items: [], countdowns: [], singers };
 
   // When each run's first pair appears: leadSec early, but never before the previous run's last line ends.
   const runShow = runs.map((run, r) => {
