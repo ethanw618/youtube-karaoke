@@ -1,5 +1,5 @@
-// A "+" on each video in the watch page's sidebar ("Up next" recommendations): adds that video to
-// the song queue without leaving the page, or takes it out again ("✓" while it's queued).
+// A "+ Karaoke queue" button on each video in the watch page's sidebar ("Up next" recommendations):
+// adds that video to the song queue without leaving the page, or takes it out again.
 
 import { isVideoId } from '../shared/queue.js';
 
@@ -43,8 +43,8 @@ export class QueueThumbs {
       b.dataset.id = id;
       b.dataset.title = title;
       b.dataset.queued = String(queued);
-      b.textContent = queued ? '✓' : '+';
-      b.title = queued ? 'In the karaoke queue: click to take it out' : 'Add to the karaoke queue';
+      b.textContent = queued ? '✓ In karaoke queue' : '+ Karaoke queue';
+      b.title = queued ? 'Take this song out of the karaoke queue' : 'Sing this song next: add it to the karaoke queue';
       b.setAttribute('aria-label', b.title);
       b.classList.toggle('kk-queued', queued);
     }

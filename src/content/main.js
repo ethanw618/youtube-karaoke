@@ -488,8 +488,11 @@ function updateVoices() {
     if (shown && labels[i]) shown.singer = labels[i];
   });
   // the "男：" labels come with the schedule: a voice decided as its line appears shows at once
-  if (changed && st.overlay && !st.transcribed) st.overlay.updateSchedule(buildSchedule(st.liveMode && st.shown ? st.shown : st.lines));
+  if (changed && st.overlay && !st.transcribed) st.overlay.updateSchedule(scheduleOf(st.liveMode && st.shown ? st.shown : st.lines));
 }
+
+/** The lines' schedule; with duet singers off (the default) no line is coloured or labelled. */
+const scheduleOf = (lines) => buildSchedule(lines, { singers: !!st.params.duets });
 
 const LOW_VOICE = new Set(['male', 'voice1', 'low']), HIGH_VOICE = new Set(['female', 'voice2', 'high']);
 
@@ -670,8 +673,8 @@ function onTranscribedChunk(msg) {
   }
   // the overlay keys what's on screen by line index: a full reset only when indexes moved
   if (st.liveMode) updateLiveSchedule({ reset: !appended });
-  else if (appended && st.transcribedShown) st.overlay.updateSchedule(buildSchedule(st.lines));
-  else st.overlay.setSchedule(buildSchedule(st.lines));
+  else if (appended && st.transcribedShown) st.overlay.updateSchedule(scheduleOf(st.lines));
+  else st.overlay.setSchedule(scheduleOf(st.lines));
   st.transcribedShown = true;
   refreshStatus();
 }
@@ -776,10 +779,10 @@ function updateLiveSchedule({ reset = false } = {}) {
     const level = st.autoSync ? (t) => st.autoSync.level(t) : null; // syllables end at pauses
     st.shown = displayLines(st.lines, st.live.timed, shift, { shown: st.shown, now, level });
     aiEvents.once('show', video?.currentTime ?? null, 'show');
-    if (reset) st.overlay.setSchedule(buildSchedule(st.shown));
-    else st.overlay.updateSchedule(buildSchedule(st.shown));
+    if (reset) st.overlay.setSchedule(scheduleOf(st.shown));
+    else st.overlay.updateSchedule(scheduleOf(st.shown));
   } else if (st.liveMode) {
-    st.overlay.updateSchedule(buildSchedule(st.lines)); // back to album time
+    st.overlay.updateSchedule(scheduleOf(st.lines)); // back to album time
   }
   if (!use) st.shown = null;
   st.liveMode = use;
@@ -853,9 +856,10 @@ function mount() {
       const duets = st.params.duets;
       st.params = { ...st.params, ...p };
       send({ type: M.PARAMS_SET, params: p });
-      // duet singers turned on or off: the lyrics shown again, coloured by singer or not
-      if ('duets' in p && !!p.duets !== !!duets && st.found?.hasLines && !st.transcribed) {
-        applyLyrics({ ...st.found.res, autoOffset: st.autoOffset }, st.found.mayNotMatch);
+      // duet singers turned on or off: the same lines, coloured and labelled by singer or not
+      // (who sings is still worked out when off: it times the bracketed parts sung over a line)
+      if ('duets' in p && !!p.duets !== !!duets && st.lines.length && !st.transcribed) {
+        st.overlay.setSchedule(scheduleOf(st.liveMode && st.shown ? st.shown : st.lines)); // redrawn now
       }
     },
     onOffset(d) {
@@ -1098,14 +1102,11 @@ function toLines(res) {
 
 function applyLyrics(res, mayNotMatch, title = getVideoTitle()) {
   // duets: "男：" / "女：" / a singer's name marks who sings (taken out of the text, coloured)
-  const marked = singerMarks(toLines(res), res?.track?.artistName);
-  // duet singers off (the default, as telling them apart isn't reliable yet): marks still taken
-  // out of the text, but no line is coloured or labelled
-  const duets = !!st.params.duets;
-  const lines = duets ? marked : marked.map(({ singer, ...l }) => l);
+  // (shown coloured and labelled only with duet singers on: scheduleOf)
+  const lines = singerMarks(toLines(res), res?.track?.artistName);
   // no marks, but two singers: their lines told apart by pitch as they're heard (updateVoices)
   st.marked = lines.some((l) => l.singer);
-  st.voices = duets && lines.length && (st.marked || isDuet(res?.track?.artistName, title)) ? [] : null;
+  st.voices = lines.length && (st.marked || isDuet(res?.track?.artistName, title)) ? [] : null;
   st.voiceCentres = null;
   pitch.clear();
   prints.clear();
@@ -1140,7 +1141,7 @@ function applyLyrics(res, mayNotMatch, title = getVideoTitle()) {
   st.track = track || null;
   st.lyricsSource = lines.length ? (lines.some((l) => 'words' in l) ? 'lyricsfile' : 'lrc') : null;
   const wordTimed = lines.some((l) => l.words);
-  st.overlay.setSchedule(lines.length ? buildSchedule(lines) : null);
+  st.overlay.setSchedule(lines.length ? scheduleOf(lines) : null);
   st.autoSync = lines.length ? new AutoSync(lines) : null;
   st.autoOffset = typeof res?.autoOffset === 'number' ? res.autoOffset : null; // saved from an earlier lock
   st.savedAutoOffset = st.autoOffset;

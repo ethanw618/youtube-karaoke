@@ -236,3 +236,17 @@ test('when each line first appears on screen', () => {
   assert.equal(at.get(1), 1);
   assert.equal(at.get(2), 8.15); // when the first is done
 });
+
+test('duet singers off: pairs still show together, but no colour or label', () => {
+  const W = (start, end, from, to, overlap) => ({ start, end, from, to, ...(overlap ? { bracket: true, overlap: true } : {}) });
+  const lines = [
+    { start: 0, end: 2, text: 'aa', singer: 'male' },
+    { start: 2, end: 5, text: 'bc (xy)', singer: 'male', words: [W(2, 3, 0, 1), W(3, 5, 1, 2), W(3, 4, 3, 5, 1), W(4, 5, 5, 7, 1)] },
+  ];
+  const s = buildSchedule(lines, { singers: false });
+  assert.ok(s.items.every((it) => it.label === null));
+  const at3 = frameState(s, 3).slots;
+  assert.deepEqual(at3.map((x) => x?.text), ['bc', 'xy']);
+  assert.ok(at3.every((x) => x.pair && x.singer === null));
+  assert.ok(at3[1].sweep.charIndex >= 0); // the bracketed part lights up as it's sung
+});

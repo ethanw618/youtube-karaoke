@@ -34,9 +34,9 @@ away from the speakers to avoid howling.
 - Every YouTube video page has a **+ Karaoke queue** button under the title. It adds the video to
   the queue, and clicking it again takes it out. It works in any YouTube tab, so you can pick the
   next songs in another tab while you sing in the karaoke tab.
-- Each video in the sidebar shows a **+** in its thumbnail's corner when you point at it. Click it
-  to queue that video without leaving the page. Queued videos show a **✓**, and clicking it takes
-  them out. Playlists and mixes have no +.
+- Each video in the sidebar has a **+ Karaoke queue** button in its thumbnail's corner. Click it
+  to queue that video without leaving the page. Queued videos show **✓ In karaoke queue**, and
+  clicking it takes them out. Playlists and mixes have no button.
 - The Karaoke panel lists the queue under **Up next**. Use ↑ ↓ to reorder and ✕ to remove a song.
   **Next song ▶** skips to the next song now.
 - When a song ends, the next one starts by itself. In AI mode it starts without the countdown:
@@ -64,10 +64,12 @@ away from the speakers to avoid howling.
 
 ## Notes
 
-- Duets: with **Duet singers (experimental)** on in the panel (off by default), each singer's lines
-  are coloured and labelled where the singer changes: 男 / 女 / 合 for Chinese, Japanese or Korean
-  lyrics, M / F / Both for others. Lyrics that mark their singers ("男：") are labelled from the
-  marks; other duets are told apart by voice as they're heard, which isn't reliable yet.
+- Duets: a bracketed part sung at the same time as the line shows as a line of its own and lights
+  up as it's sung. With **Duet singers (experimental)** on in the panel (off by default), each
+  singer's lines are also coloured and labelled where the singer changes: 男 / 女 / 合 for Chinese,
+  Japanese or Korean lyrics, M / F / Both for others. Lyrics that mark their singers ("男：") are
+  labelled from the marks; other duets are told apart by voice as they're heard, which isn't
+  reliable yet.
 - Vocal removal is the classic center-cancel method: it works on stereo mixes with a centered
   vocal, keeps the bass, and leaves some vocal echo. Mono videos show a warning.
 - The vocal remover is swappable (`src/audio/engines/registry.js`). To try the buffered test

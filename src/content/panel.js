@@ -51,7 +51,7 @@ export class Panel {
           </div>
         </div>
         <label class="kk-row"><input type="checkbox" class="kk-band-toggle"> Hide lyrics printed in the video</label>
-        <label class="kk-row" title="Colours and labels each singer's lines in duets"><input type="checkbox" data-param="duets"> Duet singers (experimental)</label>
+        <label class="kk-row" title="Colours each singer's lines in duets and labels them (男 / 女, or M / F). Parts sung at the same time show either way."><input type="checkbox" data-param="duets"> Duet singers (experimental)</label>
         <div class="kk-track"></div>
         <div class="kk-transcribe" hidden>
           <div class="kk-transcribe-note"></div>

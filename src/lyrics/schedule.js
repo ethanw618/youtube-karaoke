@@ -42,10 +42,11 @@ function placeFree(line, cap, floor = line.end) {
 /**
  * Lines sung by both singers at once with different words (a duet's bracketed part sung over the
  * line: duet.js) show as two lines together, upper and lower, before the alternation goes on; a
- * label marks where the singer changes ("男：").
+ * label marks where the singer changes ("男："). singers: false (duet singers off) shows the pairs
+ * still, but no line coloured or labelled by its singer.
  * @returns {Schedule}
  */
-export function buildSchedule(lines, { leadSec = 4, holdSec = 1 } = {}) {
+export function buildSchedule(lines, { leadSec = 4, holdSec = 1, singers = true } = {}) {
   const runs = [];
   lines.forEach((line, index) => {
     if (line.breakBefore || runs.length === 0) runs.push([]);
@@ -64,7 +65,7 @@ export function buildSchedule(lines, { leadSec = 4, holdSec = 1 } = {}) {
   const cjk = cjkLyrics(lines);
   const labelFor = (line, force) => {
     const s = line.singer ?? null;
-    const label = s && (force || s !== prevSinger) ? singerLabel(s, line.singerName, cjk) : null;
+    const label = singers && s && (force || s !== prevSinger) ? singerLabel(s, line.singerName, cjk) : null;
     prevSinger = s;
     return label;
   };
@@ -87,7 +88,7 @@ export function buildSchedule(lines, { leadSec = 4, holdSec = 1 } = {}) {
         const capOf = (slot) => (run[k + (slot === soon ? 1 : 2)]?.line.start ?? Infinity) - READ_AHEAD;
         const m = placeFree(pair.main, capOf(slotOf.main), line.end), o = placeFree(pair.other, capOf(slotOf.other), line.end);
         runItems.push({ line: m.line, index, slot: slotOf.main, showFrom, pair: true, label: labelFor(pair.main, true) });
-        runItems.push({ line: o.line, index, slot: slotOf.other, showFrom, pair: true, label: singerLabel(pair.other.singer, line.otherName, cjk) });
+        runItems.push({ line: o.line, index, slot: slotOf.other, showFrom, pair: true, label: singers ? singerLabel(pair.other.singer, line.otherName, cjk) : null });
         free[slotOf.main] = m.free;
         free[slotOf.other] = o.free;
         prevSinger = undefined; // the line after a pair is labelled again
@@ -107,7 +108,7 @@ export function buildSchedule(lines, { leadSec = 4, holdSec = 1 } = {}) {
     });
     countdowns.push({ from: runShow[r], to: run[0].line.start });
   });
-  return { items, countdowns };
+  return { items, countdowns, singers };
 }
 
 /**
@@ -121,7 +122,7 @@ export function frameState(schedule, t) {
     if (t < it.showFrom || t >= it.hideAt || it.showFrom < shownFrom[it.slot]) continue;
     const { start, end, text } = it.line;
     const progress = Math.min(1, Math.max(0, (t - start) / (end - start)));
-    slots[it.slot] = { index: it.index, text, progress, sweep: sweepAt(it.line, t), singer: it.line.singer ?? null,
+    slots[it.slot] = { index: it.index, text, progress, sweep: sweepAt(it.line, t), singer: schedule.singers === false ? null : it.line.singer ?? null,
       label: it.label ?? null, pair: !!it.pair };
     shownFrom[it.slot] = it.showFrom;
   }
