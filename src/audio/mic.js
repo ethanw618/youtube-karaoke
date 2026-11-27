@@ -58,3 +58,33 @@ export function meterPercent(rms) {
   const db = 20 * Math.log10(level);
   return Math.max(0, Math.min(100, (db + 60) / 60 * 100));
 }
+
+// ---------- choosing the microphone ----------
+// Chrome lists "default" and "communications" as extra entries that follow the system's choice;
+// they're the picker's "Default" (no deviceId), not devices of their own.
+const ALIASES = new Set(['default', 'communications']);
+const inputs = (devices) => devices.filter((d) => d.kind === 'audioinput' && !ALIASES.has(d.deviceId));
+
+/**
+ * The picker's choices from enumerateDevices(): the system default (id '') first, then each input.
+ * @param {Array<{ kind: string, deviceId: string, label: string }>} devices
+ * @returns {Array<{ id: string, label: string }>}
+ */
+export function micChoices(devices) {
+  const def = devices.find((d) => d.kind === 'audioinput' && d.deviceId === 'default');
+  const name = def?.label.replace(/^Default\s*-\s*/, '');
+  return [
+    { id: '', label: name ? `Default (${name})` : 'Default' },
+    ...inputs(devices).map((d, i) => ({ id: d.deviceId, label: d.label || `Microphone ${i + 1}` })),
+  ];
+}
+
+/** The input to open: the saved one while it's connected, else the default (''). */
+export function pickMicDevice(saved, devices) {
+  return saved && inputs(devices).some((d) => d.deviceId === saved) ? saved : '';
+}
+
+/** getUserMedia audio constraints for an input ('' = the default). */
+export function micAudioConstraints(id) {
+  return id ? { ...MIC_CONSTRAINTS, deviceId: { exact: id } } : { ...MIC_CONSTRAINTS };
+}

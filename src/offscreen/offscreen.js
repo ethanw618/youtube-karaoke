@@ -9,7 +9,7 @@
 import * as M from '../shared/messages.js';
 import { ENGINES } from '../audio/engines/registry.js';
 import { makeImpulse } from '../audio/reverb.js';
-import { MIC_CONSTRAINTS, micLevel, softClipCurve } from '../audio/mic.js';
+import { micAudioConstraints, micChoices, micLevel, pickMicDevice, softClipCurve } from '../audio/mic.js';
 import { underrunWatch } from '../audio/underrun-watch.js';
 import { failReason } from '../audio/ai/fail-reason.js';
 import { decodePcm16 } from '../shared/pcm.js';
@@ -32,15 +32,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   else if (msg.type === M.OFFSCREEN_STOP) stop();
   else if (!session) return;
   else if (msg.type === M.OFFSCREEN_PARAMS) {
+    const micBefore = session.params.micDevice;
     session.params = { ...session.params, ...msg.params };
     applyParams();
+    // another mic picked: reopen on it (the default if it isn't connected)
+    if ((session.params.micDevice || '') !== (micBefore || '')) {
+      const s = session;
+      startMic(s).then(() => { if (session === s) { applyParams(); sendStatus(); } });
+    }
   } else if (msg.type === M.OFFSCREEN_PASSTHROUGH) {
     // non-watch page in the karaoke tab: unprocessed, zero-delay audio and no mic
     session.passthrough = msg.on;
     applyParams();
   } else if (msg.type === M.OFFSCREEN_CONTROL) {
     control(msg.op, msg.value);
-  } else if (msg.type === M.MIC_RETRY && !session.micGain) {
+  } else if (msg.type === M.MIC_RETRY && !session.mic.stream) {
     session.status.micError = null;
     startMic(session).then(() => { applyParams(); sendStatus(); });
   }
@@ -61,6 +67,9 @@ async function start({ streamId, engineId, params }) {
       nextId: 1, errors: 0, timer: 0 },
     // a duet's voice prints (audio/voice-worker.js), for the tab to tell who sings each line
     pr: { worker: null, state: null, wanted: false },
+    // the open mic: its stream and source (swapped when another is picked), the input in use
+    // ('' = the default) and the inputs to pick from
+    mic: { seq: 0, pending: 0, stream: null, source: null, id: '', defaultLabel: '', devices: [] },
     watch: underrunWatch({ limit: 3, windowSec: 20 }),
     status: { latencySamples: 0, mono: false, micError: null, error: null, underruns: 0 },
   };
@@ -462,27 +471,103 @@ function pumpSpeech(s) {
   }, ASR_TIMEOUT_MS);
 }
 
+/**
+ * Opens the chosen mic (params.micDevice, or the default if it's gone) and swaps it in live: the
+ * gain, clipper and reverb stay, only the source changes. Called again when the choice changes,
+ * a device is plugged in or out, or the open mic stops (unplugged).
+ */
 async function startMic(s) {
+  s.mic.pending++;
+  try { await openMic(s); } finally { s.mic.pending--; }
+}
+
+async function openMic(s) {
+  const seq = ++s.mic.seq; // a newer open wins
+  let devices = await listInputs();
+  const want = pickMicDevice(s.params.micDevice, devices);
+  let stream = null, id = want, error = null;
   try {
-    const mic = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC_CONSTRAINTS } });
-    if (session !== s) { mic.getTracks().forEach(t => t.stop()); return; }
-    s.streams.push(mic);
-    s.micTrack = mic.getAudioTracks()[0];
-    const { ctx } = s;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints(want) });
+  } catch (err) {
+    error = err;
+    if (want && err?.name !== 'NotAllowedError' && err?.name !== 'SecurityError') {
+      // the chosen mic went away (or is busy) between listing and opening: the default instead
+      id = '';
+      stream = await navigator.mediaDevices.getUserMedia({ audio: micAudioConstraints('') })
+        .catch((e) => { error = e; return null; });
+    }
+  }
+  const stale = () => session !== s || seq !== s.mic.seq;
+  if (stale()) { stream?.getTracks().forEach(t => t.stop()); return; }
+  // names show once the mic is allowed: list again now that it's open
+  if (stream) devices = await listInputs();
+  if (stale()) { stream?.getTracks().forEach(t => t.stop()); return; }
+  s.mic.devices = devices;
+  if (!stream) {
+    if (s.micTrack?.readyState === 'live') return; // keep the mic that works
+    closeMic(s);
+    s.status.micError = error?.name === 'NotAllowedError' || error?.name === 'SecurityError' ? 'denied' : 'unavailable';
+    return;
+  }
+
+  const { ctx } = s;
+  if (!s.micGain) {
     // Mixed to mono: a 2-input interface with the mic on input 1 would otherwise sing in one ear.
     s.micGain = new GainNode(ctx, { channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
     const clip = new WaveShaperNode(ctx, { curve: softClipCurve(), oversample: 'none' });
     s.wetGain = ctx.createGain();
     const reverb = ctx.createConvolver();
     reverb.buffer = makeImpulse(ctx);
-    ctx.createMediaStreamSource(mic).connect(s.micGain).connect(clip);
+    s.micGain.connect(clip);
     clip.connect(ctx.destination);
     clip.connect(reverb).connect(s.wetGain).connect(ctx.destination);
-  } catch (err) {
-    s.status.micError = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')
-      ? 'denied' : 'unavailable';
+  }
+  closeMic(s);
+  s.status.micError = null;
+  s.mic.stream = stream;
+  s.mic.id = id;
+  s.mic.defaultLabel = defaultLabel(devices);
+  s.micTrack = stream.getAudioTracks()[0];
+  s.mic.source = ctx.createMediaStreamSource(stream);
+  s.mic.source.connect(s.micGain);
+  // unplugged: open whatever is the right mic now
+  s.micTrack?.addEventListener('ended', () => {
+    if (session === s && s.mic.stream === stream) startMic(s).then(() => { applyParams(); sendStatus(); });
+  });
+}
+
+function closeMic(s) {
+  s.mic.source?.disconnect();
+  s.mic.stream?.getTracks().forEach(t => t.stop());
+  s.mic.source = s.mic.stream = s.micTrack = null;
+}
+
+const defaultLabel = (devices) => devices.find((d) => d.kind === 'audioinput' && d.deviceId === 'default')?.label ?? '';
+
+async function listInputs() {
+  try {
+    return (await navigator.mediaDevices.enumerateDevices()).map(({ kind, deviceId, label }) => ({ kind, deviceId, label }));
+  } catch {
+    return [];
   }
 }
+
+/** A device plugged in or out: list it, and move to the chosen mic if it's back (or off one that's gone). */
+async function onDeviceChange() {
+  const s = session;
+  if (!s) return;
+  const devices = await listInputs();
+  if (session !== s) return;
+  s.mic.devices = devices;
+  const want = pickMicDevice(s.params.micDevice, devices);
+  // on the default, a new system default (a USB mic plugged in, say) is followed too
+  const same = want === s.mic.id && (want !== '' || defaultLabel(devices) === s.mic.defaultLabel);
+  if (s.micTrack?.readyState === 'live' && same) { sendStatus(); return; }
+  await startMic(s);
+  applyParams();
+  sendStatus();
+}
+navigator.mediaDevices?.addEventListener('devicechange', onDeviceChange);
 
 function applyParams() {
   const s = session;
@@ -631,6 +716,9 @@ function sendStatus() {
     failReason: s.ai.failReason,
     failDetail: s.ai.failDetail || null,
     micLatencyMs: micLatencyMs(s),
+    micDevices: micChoices(s.mic.devices), // the panel's mic picker
+    micDeviceInUse: s.mic.stream ? s.mic.id : null, // '' default, null none open
+    micPending: s.mic.pending > 0, // switching mics
     asrState: s.asr.state,
     asrProgress: s.asr.progress,
     asrFailReason: s.asr.failReason,
@@ -659,6 +747,8 @@ function stop() {
   if (!s) return;
   session = null;
   s.streams.forEach(st => st.getTracks().forEach(t => t.stop()));
+  closeMic(s);
+  s.mic.seq++; // a mic still opening is closed when it arrives
   s.hostWorker?.terminate();
   s.ai.worker?.terminate();
   clearTimeout(s.asr.timer);

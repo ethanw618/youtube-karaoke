@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MIC_CONSTRAINTS, MIC_BOOST, micLevel, softClipCurve, meterPercent, migrateMicParams } from '../src/audio/mic.js';
+import { MIC_CONSTRAINTS, MIC_BOOST, micLevel, softClipCurve, meterPercent, migrateMicParams,
+  micChoices, pickMicDevice, micAudioConstraints } from '../src/audio/mic.js';
 import { DEFAULT_PARAMS } from '../src/shared/messages.js';
 
 test('the mic is captured raw: no voice processing that would muffle or duck singing', () => {
@@ -58,4 +59,56 @@ test('the setup meter shows the level karaoke plays at Mic volume 100%', () => {
   assert.ok(Math.abs(meterPercent(0.1 / MIC_BOOST) - 200 / 3) < 1e-9); // −20 dBFS → two-thirds
   assert.equal(meterPercent(1e-6), 0); // noise floor reads empty
   assert.equal(meterPercent(1), 100);
+});
+
+// ---------- choosing the microphone ----------
+
+const dev = (deviceId, label, kind = 'audioinput') => ({ deviceId, label, kind, groupId: 'g' });
+const DEVICES = [
+  dev('default', 'Default - Built-in Microphone'),
+  dev('communications', 'Communications - Headset'),
+  dev('built-in', 'Built-in Microphone'),
+  dev('usb-1', 'USB Audio Interface'),
+  dev('spk', 'Built-in Speakers', 'audiooutput'),
+  dev('cam', 'FaceTime Camera', 'videoinput'),
+];
+
+test('the picker lists the inputs once each, with the system default first', () => {
+  assert.deepEqual(micChoices(DEVICES), [
+    { id: '', label: 'Default (Built-in Microphone)' },
+    { id: 'built-in', label: 'Built-in Microphone' },
+    { id: 'usb-1', label: 'USB Audio Interface' },
+  ]);
+});
+
+test('inputs without a name (no permission yet) still get one', () => {
+  assert.deepEqual(micChoices([dev('a', ''), dev('b', '')]), [
+    { id: '', label: 'Default' },
+    { id: 'a', label: 'Microphone 1' },
+    { id: 'b', label: 'Microphone 2' },
+  ]);
+  assert.deepEqual(micChoices([]), [{ id: '', label: 'Default' }]);
+});
+
+test('the saved microphone is used while it is connected', () => {
+  assert.equal(pickMicDevice('usb-1', DEVICES), 'usb-1');
+});
+
+test('a saved microphone that is gone falls back to the default', () => {
+  assert.equal(pickMicDevice('unplugged', DEVICES), '');
+  assert.equal(pickMicDevice('', DEVICES), '');
+  assert.equal(pickMicDevice(undefined, DEVICES), '');
+  // an output or camera with that id isn't a microphone
+  assert.equal(pickMicDevice('spk', DEVICES), '');
+  // Chrome's aliases are the default, not a device of their own
+  assert.equal(pickMicDevice('default', DEVICES), '');
+});
+
+test('a chosen microphone is opened exactly, still with no voice processing', () => {
+  assert.deepEqual(micAudioConstraints('usb-1'), { ...MIC_CONSTRAINTS, deviceId: { exact: 'usb-1' } });
+  assert.deepEqual(micAudioConstraints(''), { ...MIC_CONSTRAINTS });
+});
+
+test('no microphone is chosen until one is picked', () => {
+  assert.equal(DEFAULT_PARAMS.micDevice, '');
 });

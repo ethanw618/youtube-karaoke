@@ -465,7 +465,8 @@ function onNavigate() {
 
 function onAudioStatus(msg) {
   st.audio = { latencySeconds: msg.latencySeconds || 0, mono: msg.mono, micError: msg.micError, error: msg.error,
-    micLatencyMs: msg.micLatencyMs ?? null };
+    micLatencyMs: msg.micLatencyMs ?? null,
+    micDevices: msg.micDevices ?? null, micDeviceInUse: msg.micDeviceInUse ?? null, micPending: !!msg.micPending };
   st.asr = { state: msg.asrState ?? null, progress: msg.asrProgress ?? null, failReason: msg.asrFailReason ?? null };
   const alState = msg.alState ?? null;
   if (alState !== st.al?.state) aiEvents.add(videoNow(), 'model', alState);

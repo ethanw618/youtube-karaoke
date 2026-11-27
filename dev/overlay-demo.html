@@ -81,7 +81,8 @@
     overlay.setSchedule(buildSchedule(lines));
     let offset = 0;
     const panel = new Panel(player, {
-      onParams: (p) => { console.log('params', p); if ('party' in p) { party.on = p.party; showParty(); } },
+      onParams: (p) => { console.log('params', p); if ('party' in p) { party.on = p.party; showParty(); }
+        if ('micDevice' in p) window.demoPickMic?.(p.micDevice); },
       onOffset: (d) => { offset = d === 'reset' ? 0 : offset + d; panel.setOffset(offset); },
       onSearch: (q) => panel.showResults([{ id: 1, trackName: q, artistName: 'Demo', duration: 245 }]),
       onChoose: (id) => console.log('choose', id),
@@ -133,6 +134,22 @@
     panel.setStatus({ mayNotMatch: true, trackLabel: 'Demo – Sample' });
     if (new URLSearchParams(location.search).has('transcription')) {
       demoStatus({});
+      player.querySelector('.kk-toggle').click();
+    }
+    // ?mics: the mic picker (made-up inputs); ?mics=gone: the saved mic isn't connected. Picking
+    // "Busy Mic" shows a mic that couldn't be opened.
+    const micsMode = new URLSearchParams(location.search).get('mics');
+    if (micsMode !== null) {
+      const micDevices = [{ id: '', label: 'Default (Built-in Microphone)' }, { id: 'built-in', label: 'Built-in Microphone' },
+        { id: 'usb', label: 'USB Audio Interface With A Long Made-up Name' }, { id: 'busy', label: 'Busy Mic' }];
+      let mic = { micDevices, micDeviceInUse: micsMode === 'gone' ? '' : 'usb', micPending: false };
+      panel.setParams({ micDevice: micsMode === 'gone' ? 'unplugged-mic' : 'usb' });
+      panel.setStatus(mic);
+      window.demoPickMic = (id) => { // what the audio side reports after a pick
+        mic = { ...mic, micPending: true };
+        panel.setStatus(mic);
+        setTimeout(() => { mic = { ...mic, micPending: false, micDeviceInUse: id === 'busy' ? mic.micDeviceInUse : id }; panel.setStatus(mic); }, 300);
+      };
       player.querySelector('.kk-toggle').click();
     }
     // ?countdown shows the AI-mode states: countdown over the video, engine and auto-sync status.

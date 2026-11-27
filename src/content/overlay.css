@@ -245,8 +245,9 @@
 
 .kk-engine-detail { color: #7d8496; font-size: 11px; word-break: break-word; user-select: text; }
 .kk-engine-detail:empty { display: none; }
-.kk-mic-delay { color: #a3a9b6; }
-.kk-mic-delay:empty { display: none; }
+.kk-mic-delay, .kk-mic-note { color: #a3a9b6; }
+.kk-mic-delay:empty, .kk-mic-note:empty { display: none; }
+.kk-mic-device { flex: 1; min-width: 0; text-overflow: ellipsis; }
 .kk-report-note { color: #a3a9b6; font-size: 12px; }
 .kk-report-text { width: 100%; height: 80px; font: 11px/1.3 ui-monospace, monospace; background: #0f1219; color: #eef0f4; border: 1px solid #3a4255; border-radius: 6px; }
 .kk-asr-status, .kk-aitiming-status { color: #a3a9b6; }

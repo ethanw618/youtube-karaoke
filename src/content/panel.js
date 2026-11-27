@@ -43,6 +43,8 @@ export class Panel {
         <label>Singer's voice <output data-out="strength"></output>
           <input type="range" min="0" max="100" step="1" data-param="strength" data-invert></label>
         <label class="kk-row"><input type="checkbox" data-param="micOn"> Microphone on</label>
+        <label class="kk-row kk-mic-pick" hidden>Mic <select class="kk-mic-device"></select></label>
+        <div class="kk-mic-note"></div>
         <div class="kk-mic-delay"></div>
         <label>Mic volume <output data-out="micGain"></output>
           <input type="range" min="0" max="200" step="1" data-param="micGain"></label>
@@ -113,6 +115,13 @@ export class Panel {
     this.#q('.kk-band-toggle').addEventListener('change', (e) => this.h.onBand(e.target.checked));
     this.#q('.kk-setup').addEventListener('click', () => this.h.onOpenSetup());
     this.#q('.kk-engine').addEventListener('change', (e) => this.h.onEngine(e.target.value));
+    this.micDevice = '';
+    this.#q('.kk-mic-device').addEventListener('change', (e) => {
+      this.micDevice = e.target.value;
+      if (this.mic) this.mic.pending = true;
+      this.#showMic();
+      this.h.onParams({ micDevice: this.micDevice });
+    });
     this.#q('.kk-autosync').addEventListener('change', (e) => this.h.onAutoSync(e.target.checked));
     this.#q('.kk-aitiming').addEventListener('change', (e) => this.h.onAiTiming(e.target.checked));
     this.#q('.kk-report').addEventListener('click', () => this.h.onCopyReport());
@@ -144,6 +153,7 @@ export class Panel {
   }
 
   setParams(p) {
+    if ('micDevice' in p) { this.micDevice = p.micDevice || ''; this.#showMic(); }
     for (const input of this.root.querySelectorAll('[data-param]')) {
       const key = input.dataset.param;
       if (!(key in p)) continue;
@@ -244,7 +254,7 @@ export class Panel {
 
   setStatus({ mono, micError, mayNotMatch, noLyrics, trackLabel, error, searching, micLatencyMs,
     mismatch = false, transcribing = false, canGoBack = false, canTranscribe = false, hasLyrics = false,
-    aiDown = false, asrState = null, asrFailReason = null }) {
+    aiDown = false, asrState = null, asrFailReason = null, micDevices = null, micDeviceInUse = null, micPending = false }) {
     // lyrics from transcription: offered when the lyrics don't match, always available, and back
     const offer = mismatch && !transcribing;
     this.#q('.kk-transcribe').hidden = !canTranscribe;
@@ -254,6 +264,8 @@ export class Panel {
     this.#q('.kk-use-transcription').hidden = transcribing;
     this.#q('.kk-no-transcription').hidden = !offer;
     this.#q('.kk-back-lyrics').hidden = !(transcribing && canGoBack);
+    this.mic = { choices: micDevices, inUse: micDeviceInUse, pending: micPending };
+    this.#showMic();
     this.#q('.kk-mic-delay').textContent = typeof micLatencyMs === 'number'
       ? `Mic delay ≈ ${micLatencyMs} ms${micLatencyMs > 80 ? ' — wired headphones help' : ''}` : '';
     this.#q('.kk-track').textContent = trackLabel ? `Lyrics: ${trackLabel}` : '';
@@ -266,6 +278,33 @@ export class Panel {
     if (noLyrics) lines.push('No lyrics found — try searching');
     if (mayNotMatch) lines.push('Lyrics may not match this video');
     this.#q('.kk-status').textContent = lines.join('\n');
+  }
+
+  /** The mic picker: the inputs the audio side found, the saved choice, and what's really open. */
+  #showMic() {
+    const { choices, inUse, pending } = this.mic || {};
+    const select = this.#q('.kk-mic-device');
+    this.#q('.kk-mic-pick').hidden = !choices?.length;
+    if (!choices?.length) { this.#q('.kk-mic-note').textContent = ''; return; }
+    const saved = this.micDevice;
+    const known = choices.some((c) => c.id === saved);
+    const options = known ? choices : [...choices, { id: saved, label: 'Saved mic (not connected)' }];
+    // rebuilt only when the list changes: status arrives often and would close an open dropdown
+    const key = JSON.stringify(options);
+    if (select.dataset.key !== key) {
+      select.dataset.key = key;
+      select.replaceChildren(...options.map((c) => {
+        const o = document.createElement('option');
+        o.value = c.id;
+        o.textContent = c.label;
+        return o;
+      }));
+    }
+    select.value = saved;
+    const nameOf = (id) => choices.find((c) => c.id === id)?.label ?? 'the default';
+    this.#q('.kk-mic-note').textContent = pending || inUse === null || inUse === saved ? ''
+      : !known ? `Your saved mic isn't connected: using ${nameOf(inUse)}`
+        : `Couldn't open ${nameOf(saved)}: using ${nameOf(inUse)}`;
   }
 
   /**
