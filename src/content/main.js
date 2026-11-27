@@ -877,7 +877,7 @@ async function enterTranscription() {
   refreshStatus();
   const han = await hanReading();
   if (token !== st.loadToken || !st.transcribed) return;
-  st.live = new LiveTiming(st.transcribed.lines, { han });
+  st.live = new LiveTiming(st.transcribed.lines, { han, inPlace: true });
   st.live.shifts = [0, 0, 0]; // video time: the shift is known
 }
 

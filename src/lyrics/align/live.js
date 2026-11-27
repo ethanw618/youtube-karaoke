@@ -57,6 +57,11 @@ const NEAR = 25, NEAR_KNOWN = 4;
 // clear one may land farther (What is Love: a faint line matched to the first lines' singing, 6 s
 // off, became the shift for every line and replaced the saved one)
 const HINT_TOL = 4;
+// s: lyrics transcribed from the singing are in video time already, each line from the stretch it
+// was heard in: it's timed only starting within that stretch (from this long before it). However
+// clearly heard elsewhere, its words there are another line's (The Boys, transcribed: a line timed
+// 5.3 s early, in the line before's singing, and another 7 s late, lasting 0.02 s)
+const IN_PLACE_PAD = 1;
 const KEEP = 120; // s of frames remembered
 const MIN_HEARD = 3; // s of frames a window needs
 const HOLD_MAX = 2.5; // s: a syllable sweeps until the next one starts, but at most this long
@@ -107,10 +112,12 @@ export class LiveTiming {
    *   reading for Chinese characters; ja: Japanese kanji readings, read in context (romanizeLine); cost per frame of sounds that aren't in the lyrics; whether
    *   bracketed backing vocals are left out of the alignment (default: yes; on the Gee MV this
    *   timed 4 more lines and none worse); overlapBrackets: a duet, whose bracketed parts may be
-   *   sung over the main line by the other singer (timed on their own, see #overlapBrackets)
+   *   sung over the main line by the other singer (timed on their own, see #overlapBrackets);
+   *   inPlace: lines already in video time (transcribed), each timed only within its own stretch
    */
-  constructor(lines, { han = null, ja = null, lang = null, star = STAR, skipBrackets = true, overlapBrackets = false } = {}) {
+  constructor(lines, { han = null, ja = null, lang = null, star = STAR, skipBrackets = true, overlapBrackets = false, inPlace = false } = {}) {
     this.lines = [];
+    this.inPlace = inPlace; // lines in video time already (transcribed): each timed within its own stretch
     this.star = star;
     this.han = han || (() => null);
     this.ja = ja;
@@ -316,6 +323,7 @@ export class LiveTiming {
       // a weak match away from where the other lines put the song: more likely wrong than an edit,
       // unless the line before it moved by the same amount
       const known = this.shift, dLine = start - line.start;
+      if (this.inPlace && (start < line.start - IN_PLACE_PAD || start > line.end)) { reject('far'); continue; }
       // before a line the song has already sung, or after one still to come, as placed where the
       // shift puts them: the same words sung elsewhere (This Is America: a short line timed
       // clearly 5.8 s early, at an earlier line's identical words, before the lines between)

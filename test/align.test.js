@@ -932,3 +932,23 @@ test('two faint lines in a row agreeing away from the shift given override it: t
   assert.ok(Math.abs(live.timed.get(2)?.start - 22) < 0.5);
   assert.ok(Math.abs(live.shift - 12) < 0.5, String(live.shift));
 });
+
+test("transcribed lines are timed only within the stretch each was heard in, however clear elsewhere", () => {
+  // The Boys, transcribed: a line was timed 5.3 s early, in the line before's singing. (Made-up lines.)
+  const lines = [
+    { start: 10, end: 16, text: 'Hold my hand and sing with me' },
+    { start: 18, end: 22, text: 'We ride along the silver shore' },
+  ];
+  const sung = [{ start: 12, end: 16, text: lines[1].text }]; // line 1's words, clearly, in line 0's stretch
+  const run = (inPlace) => {
+    const live = new LiveTiming(lines, { inPlace });
+    live.shifts = [0, 0, 0];
+    feed(live, sung, 0, 0, 25);
+    live.run();
+    return live;
+  };
+  assert.ok(Math.abs(run(false).timed.get(1)?.start - 12) < 0.5, 'a clear line may move far (an edit)');
+  const inPlace = run(true);
+  assert.equal(inPlace.timed.has(1), false);
+  assert.equal(inPlace.tried.get(1)?.reason, 'far');
+});
