@@ -915,3 +915,20 @@ test('while nothing places the song, a clear line cut by the window end is timed
   assert.equal(known.timed.has(1), false);
   assert.equal(known.tried.get(1)?.reason, 'edge');
 });
+
+test('two faint lines in a row agreeing away from the shift given override it: the hint was wrong', () => {
+  // The Boys: loudness locked 38 s off; lines heard faintly at their real shift were all turned
+  // away one by one. (Made-up lines.)
+  const song = [
+    { start: 2, end: 6, text: 'Hold my hand and sing with me' },
+    { start: 6, end: 10, text: 'My river and my roads, my sunshine' },
+    { start: 10, end: 14, text: 'Under lanterns burning low' },
+    { start: 14, end: 18, text: 'We ride along the silver shore' },
+  ];
+  const live = new LiveTiming(song);
+  feed(live, song.slice(1, 3), 12, 10, 30, { weak: () => true }); // lines 1–2 sung faintly at +12
+  live.run({ hintD: 0 });
+  assert.ok(Math.abs(live.timed.get(1)?.start - 18) < 0.5, String(live.timed.get(1)?.start));
+  assert.ok(Math.abs(live.timed.get(2)?.start - 22) < 0.5);
+  assert.ok(Math.abs(live.shift - 12) < 0.5, String(live.shift));
+});

@@ -321,8 +321,15 @@ export class LiveTiming {
       // clearly 5.8 s early, at an earlier line's identical words, before the lines between)
       if (known !== null && this.#outOfOrder(i, start, known)) { reject('order'); continue; }
       if (known === null && hintD !== null && Math.abs(dLine - hintD) > HINT_TOL && mean < STRONG_LINE_LOGP) {
-        reject('far');
-        continue;
+        // …unless the line before it is off by the same: then the shift it was given is wrong (The
+        // Boys: loudness locked 38 s off, and lines heard faintly, pair after pair, at their real
+        // shift were all turned away), as an edit is followed once the shift is known
+        const prev = this.farLines.get(i - 1);
+        if (mean >= EDIT_MIN_LOGP) this.farLines.set(i, { d: dLine, timing });
+        if (!(mean >= EDIT_MIN_LOGP && prev && Math.abs(prev.d - dLine) <= EDIT_AGREE)) { reject('far'); continue; }
+        this.shifts = [prev.d, dLine, dLine];
+        this.#accept(i - 1, prev.timing, this.lines[i - 1], done);
+        this.farLines.clear();
       }
       if (known !== null && Math.abs(dLine - known) > MAX_JUMP && mean < STRONG_LINE_LOGP) {
         const prev = this.farLines.get(i - 1);
