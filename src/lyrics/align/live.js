@@ -308,6 +308,10 @@ export class LiveTiming {
       // a weak match away from where the other lines put the song: more likely wrong than an edit,
       // unless the line before it moved by the same amount
       const known = this.shift, dLine = start - line.start;
+      // before a line the song has already sung, or after one still to come, as placed where the
+      // shift puts them: the same words sung elsewhere (This Is America: a short line timed
+      // clearly 5.8 s early, at an earlier line's identical words, before the lines between)
+      if (known !== null && this.#outOfOrder(i, start, known)) { reject('order'); continue; }
       if (known !== null && Math.abs(dLine - known) > MAX_JUMP && mean < STRONG_LINE_LOGP) {
         const prev = this.farLines.get(i - 1);
         if (mean >= EDIT_MIN_LOGP) this.farLines.set(i, { d: dLine, timing });
@@ -525,6 +529,16 @@ export class LiveTiming {
       this.timed.delete(j);
       this.tried.set(j, { at, reason: 'before edit', mean: Math.round(t.logp * 100) / 100, start: t.start });
     }
+  }
+
+  /** Whether line i starting at `start` comes before an earlier line or after a later one, among
+   *  those timed where the shift puts them. */
+  #outOfOrder(i, start, shift) {
+    for (const [j, t] of this.timed) {
+      if (j === i || Math.abs(t.start - this.lines[j].start - shift) > VERIFY_TOL) continue;
+      if (j < i ? t.start > start : t.start < start) return true;
+    }
+    return false;
   }
 
   /** How long line i may be sung: to the next line's start, at most GAP_MAX past its own end. */

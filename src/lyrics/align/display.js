@@ -184,9 +184,10 @@ export function displayLines(lines, timed, shift, { shown = null, now = -Infinit
     const prev = out[i - 1], cur = out[i];
     if (!fixed(cur) && cur.start < prev.end && lastStart(prev) + TAIL > cur.start) move(cur, prev.end - cur.start);
   }
-  // tails running into the next line (a held note): trimmed
+  // tails running into the next line (a held note): trimmed, unless that line starts before this
+  // one (timed out of order): trimming to it hid the line as it began, its words still to sing
   for (let i = 0; i + 1 < out.length; i++) {
-    if (out[i].end > out[i + 1].start) out[i].end = Math.max(out[i].start + 0.1, out[i + 1].start);
+    if (out[i].end > out[i + 1].start && out[i + 1].start > out[i].start) out[i].end = Math.max(out[i].start + 0.1, out[i + 1].start);
   }
   return out.map(({ frozen, ...l }) => l);
 }

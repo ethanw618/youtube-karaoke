@@ -831,3 +831,31 @@ test("with nothing placing the song yet, only lines the video's length can put h
   live.run({ hintD: -50, range: { from: -15, to: 16 } });
   assert.ok(Math.abs(live.timed.get(2)?.start - 10) < 0.5);
 });
+
+test('a line timed before a line the song has already sung is rejected, however clearly heard', () => {
+  // This Is America: a short line was timed clearly 5.8 s early, at an earlier line's identical
+  // words, before the lines between; the line before it then vanished as it began. (Made-up lines.)
+  const song = [
+    { start: 2, end: 5, text: 'Hold my hand and sing with me' },
+    { start: 6, end: 9, text: 'My river and my roads, my sunshine' },
+    { start: 12, end: 14, text: 'Under lanterns burning low' },
+    { start: 16, end: 18, text: 'We ride along the silver shore' },
+  ];
+  const live = new LiveTiming(song);
+  live.shifts = [0, 0, 0];
+  live.timed.set(2, { start: 12, end: 14, words: [], logp: -1, margin: 1, placed: false });
+  feed(live, [{ start: 10, end: 12, text: song[3].text }], 0, 0, 25); // its words, sung at 10 s
+  live.run();
+  assert.equal(live.timed.has(3), false);
+  assert.equal(live.tried.get(3)?.reason, 'order');
+});
+
+test("a timed line isn't cut short by a later line timed before it", () => {
+  const lines = [{ start: 0, end: 2, text: 'a b' }, { start: 3, end: 5, text: 'c d' }];
+  const timed = new Map([
+    [0, { start: 10, end: 12, words: [{ start: 10, end: 11, from: 0, to: 1 }, { start: 11, end: 12, from: 2, to: 3 }] }],
+    [1, { start: 5, end: 6, words: [{ start: 5, end: 6, from: 0, to: 3 }] }],
+  ]);
+  const out = displayLines(lines, timed, 0);
+  assert.equal(out[0].end, 12);
+});
