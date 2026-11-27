@@ -40,7 +40,7 @@ export const OFFSET_SET = 'offset:set'; // { videoId, offset, base } (base: auto
 export const STATE_GET = 'state:get'; // {} → { on, params, status } for the asking tab
 export const OPEN_SETUP = 'setup:open'; // {} opens the mic setup page
 export const AUDIO_CONTROL = 'audio:control'; // { op, value } → relayed as OFFSCREEN_CONTROL
-export const AUTO_OFFSET_SET = 'offset:auto'; // { videoId, autoOffset } → { offset } (manual offset, dropped if it no longer applies)
+export const AUTO_OFFSET_SET = 'offset:auto'; // { videoId, autoOffset, by: 'ai'|'loudness' } → { offset } (manual offset, dropped if it no longer applies)
 
 // service worker → content script: is a (live) content script in this tab?
 export const PING = 'kk:ping'; // {} → true

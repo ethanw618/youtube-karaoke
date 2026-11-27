@@ -40,3 +40,18 @@ test('a fine-tune applies to AI-timed lyrics only if it was made at about the sh
   // the AI hasn't placed the song yet: as saved
   assert.equal(manualOffsetFor(-9.5, null, null), -9.5);
 });
+
+import { savedOffsetHolds } from '../src/shared/offset-rules.js';
+
+test('a lock records what found it: the AI timing, or loudness', () => {
+  assert.equal(applyAutoOffset({}, -5.7, 'ai').autoBy, 'ai');
+  assert.equal(applyAutoOffset({ autoBy: 'ai' }, 22.2, 'loudness').autoBy, 'loudness');
+});
+
+test("a saved shift found by loudness, or saved by an older version, holds only until the AI times a line", () => {
+  // 1st of tha Month: loudness saved +22.2 s; the AI's first line said −5.7
+  assert.equal(savedOffsetHolds('loudness', 0), true);
+  assert.equal(savedOffsetHolds('loudness', 1), false);
+  assert.equal(savedOffsetHolds(undefined, 1), false);
+  assert.equal(savedOffsetHolds('ai', 1), true); // two lines agreed on it once
+});

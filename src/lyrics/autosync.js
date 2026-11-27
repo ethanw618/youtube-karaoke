@@ -31,6 +31,10 @@ const FINE = 1.5; // s: a lock this close to the region needs no re-check when t
 const MAX_EDIT = 30; // s: once locked, edits in the video move the lyrics by at most this much
 const ONSET_RUN = 0.5 * STEP, QUIET = 3 * STEP, QUIET_MAX_VOICED = 0.15;
 const ONSET_FROM_START = 3 * STEP; // onset guesses only when listening began near the video's start
+// Loudness places lyrics by their breaks: lyrics whose every line runs into the next (some word-
+// timed lyric files) leave it only where loud singing begins, which a quiet opening hides (1st of
+// tha Month: locked 22 s late on the louder entry at 37 s). Without a break this long it only guesses.
+const BREAK = 2; // s
 
 export class AutoSync {
   /** @param {Array<{ start: number, end: number }>} lines lyric lines in album time */
@@ -51,6 +55,8 @@ export class AutoSync {
     this.pendingWins = 0;
     this.anchors = []; // shifts suggested by transcription matches
     this.region = null; // confirmed by two agreeing anchors: auto-sync stays within ±4 s of it
+    const sorted = [...lines].sort((a, b) => a.start - b.start);
+    this.hasBreaks = sorted.some((l, i) => i > 0 && l.start - sorted[i - 1].end >= BREAK);
   }
 
   /**
@@ -215,8 +221,12 @@ export class AutoSync {
       const all = this.#score(this.kMax - GLOBAL_WINDOW, thr, inRegion);
       this.confidence = Math.max(0, all.best);
       const trusted = this.region === null || all.prominence >= PROMINENCE;
-      if (confident(all) && trusted) {
+      if (confident(all) && trusted && (this.hasBreaks || this.region !== null)) {
         this.state = 'locked';
+        this.offset = all.bestD;
+      } else if (confident(all) && this.region === null) {
+        // lyrics without breaks: where loud singing begins is only a guess
+        this.state = 'tentative';
         this.offset = all.bestD;
       } else if (this.region !== null && !all.atEdge && all.voiced >= MIN_VOICED) {
         // Loudness can't place it more precisely, and doesn't point elsewhere: the transcription's

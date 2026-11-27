@@ -13,9 +13,14 @@ export function applyManualOffset(saved, offset, base) {
   return { ...saved, offset, offsetBase: typeof base === 'number' ? base : null };
 }
 
-/** Auto-sync locked at `autoOffset`. @returns the new stored record for `video:<id>` */
-export function applyAutoOffset(saved, autoOffset) {
+/**
+ * Auto-sync locked at `autoOffset`, found by `by`: 'ai' (lines timed from the singing agreed) or
+ * 'loudness'. @returns the new stored record for `video:<id>`
+ */
+export function applyAutoOffset(saved, autoOffset, by) {
   const next = { ...saved, autoOffset };
+  if (by) next.autoBy = by;
+  else delete next.autoBy;
   delete next.offsetMigrated; // replaced by offsetBase
   const base = saved.offsetBase;
   const stillApplies = typeof base === 'number' && Math.abs(autoOffset - base) <= MOVED;
@@ -35,4 +40,13 @@ export function applyAutoOffset(saved, autoOffset) {
 export function manualOffsetFor(offset, base, shift) {
   if (!offset || shift === null || shift === undefined) return offset || 0;
   return typeof base === 'number' && Math.abs(shift - base) <= MOVED ? offset : 0;
+}
+
+/**
+ * Whether a saved auto-sync shift still stands, now that the AI has timed `aiTimed` lines: one the
+ * AI's timed lines agreed on does; one loudness found (or an older version saved, unmarked) only
+ * until the AI times a line (1st of tha Month: loudness saved +22.2 s, 28 s from the singing).
+ */
+export function savedOffsetHolds(by, aiTimed) {
+  return by === 'ai' || aiTimed === 0;
 }

@@ -2,7 +2,7 @@
 // auto-sync to the service worker.
 
 import * as M from '../shared/messages.js';
-import { manualOffsetFor } from '../shared/offset-rules.js';
+import { manualOffsetFor, savedOffsetHolds } from '../shared/offset-rules.js';
 import { parseLrc, buildLines } from '../lyrics/lrc.js';
 import { buildSchedule, showTimes } from '../lyrics/schedule.js';
 import { parseLyricsfile, linesFromLyricsfile } from '../lyrics/lyricsfile.js';
@@ -12,7 +12,7 @@ import { getPlayer, getVideo, getVideoId, isWatchUrl, isAdShowing, getVideoTitle
 import { Overlay } from './overlay.js';
 import { Panel } from './panel.js';
 import { Lookahead } from './lookahead.js';
-import { lyricTime } from './timing.js';
+import { lyricTime, syncEstimate, AI_FALLBACK_SEC } from './timing.js';
 import { buildSyncReport } from './sync-report.js';
 import { LiveTiming, betterReading } from '../lyrics/align/live.js';
 import { latinLanguage } from '../lyrics/align/numbers.js';
@@ -75,6 +75,8 @@ const st = {
   track: null,
   lyricsSource: null,
   savedAutoOffset: null,
+  savedAutoBy: null, // what found the saved shift: 'ai' or 'loudness' (null: an older version)
+  autoFromSave: false, // st.autoOffset is still the saved one
   videoInfo: null,
   autoSync: null,
   lookahead: null,
@@ -526,6 +528,7 @@ async function enterTranscription() {
   st.overlay.setSchedule(null);
   st.autoSync = new AutoSync([]); // only for the vocal loudness (syllables end at pauses)
   st.autoOffset = 0; // the lines are in video time
+  st.autoFromSave = false;
   st.autoState = null;
   st.lyricsSource = 'transcription';
   st.lyrics = { mayNotMatch: false, noLyrics: !st.found?.hasLines, trackLabel: 'transcribed (may contain mistakes)', searching: false };
@@ -611,8 +614,6 @@ function updateLiveSchedule({ reset = false } = {}) {
   st.liveMode = use;
 }
 
-const AI_FALLBACK_SEC = 30; // s of singing the AI gets to place the song before loudness may
-
 function runAutoSync() {
   updateVoices();
   runLiveTiming();
@@ -630,25 +631,32 @@ function runAutoSync() {
   // AI timing (lines timed from the singing) is far more precise than loudness: its shift wins.
   // With AI timing on, loudness only guesses where the song is, for the AI to start from; it
   // doesn't move the lyrics (Better Now's lyric file fooled it by 6 s, and Gee's once jumped two
-  // lines). Only if the AI has heard AI_FALLBACK_SEC of singing without placing the song does it.
+  // lines). Only if the AI has heard 30 s of singing without placing the song does it
+  // (syncEstimate), and then only a lock, once the AI has timed a line.
   const aiOn = !!(st.params.aiTiming && st.live);
   const aiShift = aiOn ? st.live.shift : null;
   // the lyrics don't seem to match: plenty of singing heard and the AI couldn't place them
   if (aiOn && !st.mismatch && !st.mismatchDismissed && st.live.heardSec >= MISMATCH_SEC &&
     st.live.alignableShare >= 0.5 && // Cyrillic, Thai…: it can't time them, which says nothing about a match
     aiShift === null && st.live.timed.size < 2) st.mismatch = true;
-  st.loudGuess = r.state === 'locked' ? r.offset : null;
-  if (aiShift !== null) r = { ...r, state: 'locked', offset: Math.round(aiShift * 100) / 100 };
-  else if (aiOn && st.live.heardSec < AI_FALLBACK_SEC) r = { ...r, state: 'listening', offset: null };
+  // (a guess on lyrics without breaks still gives the AI a place to start)
+  st.loudGuess = r.state === 'locked' || r.state === 'tentative' ? r.offset : null;
+  r = syncEstimate(r, { aiOn, aiShift, aiHeardSec: aiOn ? st.live.heardSec : 0, aiTimed: aiOn ? st.live.timed.size : 0 });
+  // a saved shift loudness found gives way once the AI times a line: that line's shift is used
+  if (st.autoFromSave && aiOn && !savedOffsetHolds(st.savedAutoBy, st.live.timed.size)) {
+    st.autoOffset = null;
+    st.autoFromSave = false;
+  }
   st.autoState = r.state;
   st.autoHeard = r.heardSec;
   // a tentative guess never replaces a saved or locked offset
   const usable = r.state === 'locked' || (r.state === 'tentative' && st.autoOffset === null);
   if (r.offset !== null && usable && (st.autoOffset === null || Math.abs(r.offset - st.autoOffset) >= 0.1)) {
     st.autoOffset = r.offset;
+    st.autoFromSave = false;
     if (r.state === 'locked') {
       const videoId = st.videoId;
-      send({ type: M.AUTO_OFFSET_SET, videoId, autoOffset: r.offset }).then((res) => {
+      send({ type: M.AUTO_OFFSET_SET, videoId, autoOffset: r.offset, by: aiShift !== null ? 'ai' : 'loudness' }).then((res) => {
         if (res && videoId === st.videoId && res.offset !== st.offset) {
           st.offset = res.offset;
           st.panel?.setOffset(st.offset);
@@ -841,6 +849,7 @@ async function loadLyrics(id) {
   st.offset = 0;
   st.offsetBase = null;
   st.autoOffset = null;
+  st.autoFromSave = false;
   st.loudGuess = null;
   st.autoState = null;
   st.autoSync = null;
@@ -931,6 +940,8 @@ function applyLyrics(res, mayNotMatch) {
   st.autoSync = lines.length ? new AutoSync(lines) : null;
   st.autoOffset = typeof res?.autoOffset === 'number' ? res.autoOffset : null; // saved from an earlier lock
   st.savedAutoOffset = st.autoOffset;
+  st.savedAutoBy = res?.autoBy ?? null;
+  st.autoFromSave = st.autoOffset !== null;
   st.autoState = null;
   st.autoHeard = 0;
   st.loudGuess = null;

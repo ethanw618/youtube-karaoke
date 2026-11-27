@@ -200,8 +200,17 @@ test('real MV: faint separation hiss during the intro is not mistaken for singin
   const res = replayReport('report-gee-mv.json');
   for (const r of res.filter((x) => x.t < 23)) assert.equal(r.offset, null, `guess ${r.offset} at ${r.t}s`);
   const last = res[res.length - 1];
-  assert.equal(last.state, 'locked');
+  // (Gee's lines run back to back too: a guess, not a lock; the transcription put it at ~21)
+  assert.equal(last.state, 'tentative');
   assert.ok(last.offset >= 25.5 && last.offset <= 26.3, `offset ${last.offset}`);
+});
+
+test('lyrics with no break between lines: loudness only guesses, never locks', () => {
+  // 1st of tha Month: every line runs into the next; the rap opens quietly, and loudness locked
+  // +22 s late on the louder entry at 37 s (the AI timed a line at −5.7)
+  const res = replayReport('report-1st-of-tha-month.json');
+  for (const r of res) assert.notEqual(r.state, 'locked', `locked at ${r.offset} by ${r.t}s`);
+  assert.equal(res.at(-1).state, 'tentative');
 });
 
 // ---- transcription anchors ----

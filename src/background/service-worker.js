@@ -177,12 +177,13 @@ const HANDLERS = {
     const saved = (await chrome.storage.local.get(key))[key] || {};
     const offset = saved.offset || 0;
     const autoOffset = typeof saved.autoOffset === 'number' ? saved.autoOffset : null;
+    const autoBy = saved.autoBy ?? null; // what found it (offset-rules.js savedOffsetHolds)
     const offsetBase = typeof saved.offsetBase === 'number' ? saved.offsetBase : null; // the shift it was made at
     try {
       if (saved.lyricsId) {
         const track = await getLrclib(saved.lyricsId);
         return { lrc: track.syncedLyrics, lyricsfile: track.lyricsfile || null, track: brief(track),
-          mayNotMatch: !!saved.mayNotMatch, offset, offsetBase, autoOffset };
+          mayNotMatch: !!saved.mayNotMatch, offset, offsetBase, autoOffset, autoBy };
       }
       // artist and song, then the other names the title gives in brackets (Korean MV titles:
       // "아이유(IU) _ 밤편지(Through the Night)"), then the song alone; the first result that fits
@@ -193,15 +194,15 @@ const HANDLERS = {
         if (p.result && !p.mayNotMatch) { picked = p; break; }
         if (p.result && !picked.result) picked = p;
       }
-      if (!picked.result) return { lrc: null, track: null, mayNotMatch: false, offset, offsetBase, autoOffset };
+      if (!picked.result) return { lrc: null, track: null, mayNotMatch: false, offset, offsetBase, autoOffset, autoBy };
       await chrome.storage.local.set({
         [key]: { ...saved, lyricsId: picked.result.id, mayNotMatch: picked.mayNotMatch, offset },
       });
       return { lrc: picked.result.syncedLyrics, lyricsfile: picked.result.lyricsfile || null,
-        track: brief(picked.result), mayNotMatch: picked.mayNotMatch, offset, offsetBase, autoOffset };
+        track: brief(picked.result), mayNotMatch: picked.mayNotMatch, offset, offsetBase, autoOffset, autoBy };
     } catch (err) {
       console.warn('karaoke: lyrics lookup failed', err);
-      return { lrc: null, track: null, mayNotMatch: false, offset, offsetBase, autoOffset, error: 'network' };
+      return { lrc: null, track: null, mayNotMatch: false, offset, offsetBase, autoOffset, autoBy, error: 'network' };
     }
   },
 
@@ -244,10 +245,10 @@ const HANDLERS = {
   },
 
   // Auto-sync locked: store it, dropping a manual fine-tune that no longer applies (offset-rules.js).
-  async [M.AUTO_OFFSET_SET]({ videoId, autoOffset }) {
+  async [M.AUTO_OFFSET_SET]({ videoId, autoOffset, by }) {
     const key = `video:${videoId}`;
     const saved = (await chrome.storage.local.get(key))[key] || {};
-    const next = applyAutoOffset(saved, autoOffset);
+    const next = applyAutoOffset(saved, autoOffset, by);
     await chrome.storage.local.set({ [key]: next });
     return { offset: next.offset || 0 };
   },

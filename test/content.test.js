@@ -52,3 +52,24 @@ test('isSameVideo notices the hidden page moving on to another video', () => {
   assert.equal(isSameVideo('https://www.youtube.com/watch?v=xyz', 'abc'), false);
   assert.equal(isSameVideo('about:blank', 'abc'), false);
 });
+
+import { syncEstimate } from '../src/content/timing.js';
+
+test("the AI's timed lines' shift wins over loudness", () => {
+  const loud = { state: 'locked', offset: 22.2, confidence: 0.6 };
+  assert.deepEqual(syncEstimate(loud, { aiOn: true, aiShift: -5.712, aiHeardSec: 40, aiTimed: 2 }), { state: 'locked', offset: -5.71, confidence: 0.6 });
+});
+
+test('loudness waits while the AI has heard little singing, then may place the song', () => {
+  const loud = { state: 'locked', offset: 22.2 };
+  assert.deepEqual(syncEstimate(loud, { aiOn: true, aiShift: null, aiHeardSec: 10, aiTimed: 0 }), { state: 'listening', offset: null });
+  assert.deepEqual(syncEstimate(loud, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 0 }), loud);
+  assert.deepEqual(syncEstimate(loud, { aiOn: false, aiShift: null, aiHeardSec: 0, aiTimed: 0 }), loud);
+});
+
+test("loudness's tentative guess doesn't move lyrics the AI has begun to time", () => {
+  // 1st of tha Month: one line timed at −5.7, loudness (gapless lyrics) +22.2
+  const guess = { state: 'tentative', offset: 22.2 };
+  assert.deepEqual(syncEstimate(guess, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1 }), { state: 'listening', offset: null });
+  assert.deepEqual(syncEstimate(guess, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 0 }), guess);
+});
