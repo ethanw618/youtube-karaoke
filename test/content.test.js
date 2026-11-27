@@ -83,3 +83,14 @@ test("a loudness lock far from the AI's timed line doesn't move the lyrics", () 
   assert.deepEqual(syncEstimate(near, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1, aiLastShift: -1.2 }), near);
   assert.deepEqual(syncEstimate(far, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 0, aiLastShift: null }), far);
 });
+
+import { plausibleShifts } from '../src/content/timing.js';
+
+test('shifts at which a video can hold the song: its extra length as intro, give or take 15 s', () => {
+  assert.deepEqual(plausibleShifts(245, 244), { from: -15, to: 16 });
+  assert.deepEqual(plausibleShifts(300, 240), { from: -15, to: 75 });
+  assert.deepEqual(plausibleShifts(230, 240), { from: -15, to: 15 }); // a little shorter
+  assert.equal(plausibleShifts(180, 240), null); // an edit: anything goes
+  assert.equal(plausibleShifts(245, undefined), null);
+  assert.equal(plausibleShifts(NaN, 240), null);
+});

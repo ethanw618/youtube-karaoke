@@ -216,11 +216,14 @@ export class LiveTiming {
   }
 
   /**
-   * Aligns the newest window. @param {{ hintD?: number|null }} [opts] a shift from elsewhere
-   * (auto-sync), used until lines have been timed here.
+   * Aligns the newest window. @param {{ hintD?: number|null, range?: { from: number, to: number }|null }} [opts]
+   *   hintD: a shift from elsewhere (auto-sync), used until lines have been timed here; range: the
+   *   shifts at which the video can hold the song (its length against the song's), used while
+   *   there's neither (This Is America: a line from the middle, tried against the choir intro with
+   *   every line, was timed 50 s off and moved every line with it)
    * @returns {number[]} indexes of the lines whose timing this run set or changed
    */
-  run({ hintD = null } = {}) {
+  run({ hintD = null, range = null } = {}) {
     const V = this.V;
     if (!Number.isFinite(this.kMax) || !V) return [];
     const kTo = this.kMax, kFrom = kTo - Math.round(WINDOW / FRAME) + 1, T = kTo - kFrom + 1;
@@ -244,10 +247,12 @@ export class LiveTiming {
     const d = own ?? hintD;
     const near = own !== null ? NEAR_KNOWN : NEAR;
 
-    // the lines to try: near where they're expected, or all of them
+    // the lines to try: near where they're expected, else where the video can hold them, else all
     const pick = [];
+    const free = d === null ? range : null; // nothing places the song yet: only where the video can
     this.lines.forEach((l, i) => {
-      if (d === null || (l.end + d >= winFrom - near && l.start + d <= winTo + near)) pick.push(i);
+      if (d !== null ? l.end + d >= winFrom - near && l.start + d <= winTo + near
+        : !free || (l.end + free.to >= winFrom && l.start + free.from <= winTo)) pick.push(i);
     });
     const tokens = [], gaps = new Set(), lineTok = new Map(), unitTok = new Map();
     for (const i of pick) {
@@ -312,6 +317,7 @@ export class LiveTiming {
         this.#accept(i - 1, prev.timing, this.lines[i - 1], done);
         this.farLines.clear();
       }
+      if (free && (dLine < free.from || dLine > free.to)) { reject('outside'); continue; }
       // the same text elsewhere in the song: only a known shift tells which one this is
       if (d === null && this.norm[i] && this.norm.filter((x) => x === this.norm[i]).length > 1) { reject('repeat'); continue; }
       this.#accept(i, timing, line, done);

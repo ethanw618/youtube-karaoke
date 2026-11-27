@@ -12,7 +12,7 @@ import { getPlayer, getVideo, getVideoId, isWatchUrl, isAdShowing, getVideoTitle
 import { Overlay } from './overlay.js';
 import { Panel } from './panel.js';
 import { Lookahead } from './lookahead.js';
-import { lyricTime, syncEstimate, AI_FALLBACK_SEC } from './timing.js';
+import { lyricTime, syncEstimate, plausibleShifts, AI_FALLBACK_SEC } from './timing.js';
 import { buildSyncReport } from './sync-report.js';
 import { LiveTiming, betterReading } from '../lyrics/align/live.js';
 import { latinLanguage } from '../lyrics/align/numbers.js';
@@ -742,7 +742,7 @@ async function timingFor(lines, { duet = false } = {}) {
 /** Runs the other reading alongside; keeps whichever is heard better once both have been heard. */
 function raceReadings(hint) {
   if (!st.liveAlt) return;
-  st.liveAlt.run({ hintD: hint });
+  st.liveAlt.run({ hintD: hint, range: songRange() });
   const pick = betterReading(st.live.score, st.liveAlt.score, { primaryTimed: st.live.timed.size, altTimed: st.liveAlt.timed.size });
   if (pick) {
     const mean = (x) => (x.n ? x.sum / x.n : null);
@@ -871,12 +871,17 @@ const aiTimingOn = () => !!(st.params.aiTiming || st.transcribed);
 /** Lines auto-sync (one per set of lyrics) has been given an anchor for, by either reading. */
 const anchoredLines = new WeakMap();
 
+/** Shifts at which this video can hold the lyrics' song (null for transcribed lyrics). */
+function songRange() {
+  return st.transcribed ? null : plausibleShifts(st.videoInfo?.duration, st.track?.duration);
+}
+
 function runLiveTiming() {
   if (!st.live || !aiTimingOn() || !aiActive()) return;
   // a starting guess for where the song is: auto-sync's, or the offset saved from an earlier play
   // (Better Now opens with its chorus, which comes back later: with no guess it isn't timed)
   const hint = st.transcribed ? 0 : st.autoSync?.region ?? st.autoOffset ?? st.loudGuess;
-  const done = st.live.run({ hintD: hint });
+  const done = st.live.run({ hintD: hint, range: songRange() });
   // first timed: on its own, or placed where the other lines put it ('placed')
   for (const [i, t] of st.live.timed) aiEvents.once(`timed:${i}`, videoNow(), 'timed', i, ...(t.placed ? ['placed'] : []));
   // exact shifts for auto-sync, so lines not timed yet use the right one

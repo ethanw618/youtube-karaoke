@@ -10,6 +10,24 @@ export function lyricTime(videoT, autoOffset, manualOffset) {
 export const AI_FALLBACK_SEC = 30;
 // s: a loudness lock this far from the AI's latest timed line doesn't move the lyrics
 export const AI_DISAGREE_SEC = 4;
+// s: how far the song may sit outside "starts with the video, any extra length is intro"
+export const SHIFT_SLACK_SEC = 15;
+
+/**
+ * Shifts (video − album) at which a video this long can hold a song this long: from the song
+ * starting a little before the video to all the video's extra length being intro, give or take
+ * SHIFT_SLACK_SEC (an intro over a faded-out end). Null when either length is unknown, or the
+ * video is clearly shorter (an edit: anything goes).
+ * This Is America: one line from the middle matched the choir intro, 50 s off in a video as long
+ * as the song, and every line showed 50 s early.
+ * @returns {{ from: number, to: number }|null}
+ */
+export function plausibleShifts(videoDur, trackDur) {
+  if (!(videoDur > 0) || !(trackDur > 0)) return null;
+  const extra = videoDur - trackDur;
+  if (extra < -SHIFT_SLACK_SEC) return null;
+  return { from: -SHIFT_SLACK_SEC, to: Math.max(0, extra) + SHIFT_SLACK_SEC };
+}
 
 /**
  * What moves the lyrics: auto-sync's loudness estimate `r`, or the AI timing. The AI's timed lines
