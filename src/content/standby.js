@@ -4,7 +4,7 @@
 // Its start can also be captured (still muted: the video's own stream, not the tab's sound) to be
 // separated ahead of time, so skipping to it mid-song needs no look-ahead wait (cue).
 
-import { hiddenPlayerUrl, isAdShowing } from './youtube.js';
+import { hiddenPlayerUrl, isAdShowing, hiddenHost } from './youtube.js';
 import { standbyStep } from '../shared/queue.js';
 import { playerErrorText } from './lookahead.js';
 
@@ -33,7 +33,7 @@ export class Standby {
     f.className = 'kk-hidden-player';
     f.allow = 'autoplay; encrypted-media';
     f.src = hiddenPlayerUrl(videoId, 0);
-    playerEl.appendChild(f);
+    hiddenHost(playerEl).appendChild(f); // not in the player: YouTube moves it (youtube.js)
     this.iframe = f;
     // anything this copy plays before it feeds would be heard in the current song's backing track
     // (the frame's elements aren't instances of this window's HTMLMediaElement)

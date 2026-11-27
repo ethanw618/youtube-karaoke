@@ -94,3 +94,14 @@ test('shifts at which a video can hold the song: its extra length as intro, give
   assert.equal(plausibleShifts(245, undefined), null);
   assert.equal(plausibleShifts(NaN, 240), null);
 });
+
+import { hiddenHost } from '../src/content/youtube.js';
+
+test("the hidden look-ahead copies go in the page's body, not the player YouTube moves", () => {
+  // theater mode and fullscreen move the player; an iframe moved in the page reloads
+  const player = { id: 'movie_player' }, body = { id: 'body' };
+  const saved = globalThis.document;
+  globalThis.document = { body };
+  try { assert.equal(hiddenHost(player), body); } finally { globalThis.document = saved; }
+  assert.equal(hiddenHost(player), saved?.body ?? player);
+});

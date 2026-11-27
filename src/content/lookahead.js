@@ -3,7 +3,7 @@
 
 import * as M from '../shared/messages.js';
 import { initialLookahead, lookaheadStep } from './lookahead-core.js';
-import { isAdShowing, hiddenPlayerUrl, isSameVideo } from './youtube.js';
+import { isAdShowing, hiddenPlayerUrl, isSameVideo, hiddenHost } from './youtube.js';
 
 const TICK_MS = 250;
 const LOAD_TIMEOUT_MS = 15000;
@@ -111,7 +111,7 @@ export class Lookahead {
     f.className = 'kk-hidden-player';
     f.allow = 'autoplay; encrypted-media';
     f.src = hiddenPlayerUrl(this.videoId, start);
-    this.player.appendChild(f);
+    hiddenHost(this.player).appendChild(f); // not in the player: YouTube moves it (youtube.js)
     this.iframe = f;
     this.createdAt = Date.now();
   }
