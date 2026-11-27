@@ -24,6 +24,7 @@ import { PitchFrames, PrintWindows, voicesFromLines, assignVoices, otherVoiceRun
 import { bracketRanges } from '../lyrics/backing.js';
 import { Standby } from './standby.js';
 import { QueueButton } from './queue-button.js';
+import { QueueThumbs } from './queue-thumbs.js';
 import { loadQueue, editQueue, onQueueChange } from './queue-store.js';
 import { addSong, removeSong, moveSong, isQueued, wantStandby } from '../shared/queue.js';
 
@@ -129,12 +130,19 @@ const queueButton = new QueueButton({
     editQueue((q) => (queued ? removeSong(q, song.id) : addSong(q, { id: song.id, title: getVideoTitle() })));
   },
 });
+// and a "+" on each sidebar video, the most visible place to pick the next song
+const queueThumbs = new QueueThumbs({
+  onToggle(song, queued) {
+    editQueue((q) => (queued ? removeSong(q, song.id) : addSong(q, song)));
+  },
+});
 loadQueue().then(onQueue);
 onQueueChange(onQueue);
 
 function onQueue(queue) {
   st.queue = queue;
   updateQueueButton();
+  queueThumbs.update(queue);
   syncStandby();
 }
 

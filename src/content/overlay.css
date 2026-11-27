@@ -163,6 +163,31 @@
 }
 .kk-queue-button:hover { background: rgba(47, 143, 255, 0.12); }
 .kk-queue-button.kk-queued { background: #2f8fff; color: #ffffff; }
+/* "+" on sidebar thumbnails: shown on hover, and always once queued ("✓") */
+.kk-thumb-queue {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 5;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.75);
+  color: #ffffff;
+  font: 600 20px/28px Roboto, system-ui, -apple-system, sans-serif;
+  text-align: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+yt-lockup-view-model:hover .kk-thumb-queue,
+ytd-compact-video-renderer:hover .kk-thumb-queue,
+.kk-thumb-queue:focus-visible,
+.kk-thumb-queue.kk-queued { opacity: 1; }
+.kk-thumb-queue:hover { background: #2f8fff; }
+.kk-thumb-queue.kk-queued { background: #2f8fff; font-size: 16px; }
 .kk-transcribe-note { color: #ffcf6b; }
 
 /* Hidden look-ahead player: must stay rendered (not display:none) so Chrome keeps it playing. */

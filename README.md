@@ -34,6 +34,9 @@ away from the speakers to avoid howling.
 - Every YouTube video page has a **+ Karaoke queue** button under the title. It adds the video to
   the queue, and clicking it again takes it out. It works in any YouTube tab, so you can pick the
   next songs in another tab while you sing in the karaoke tab.
+- Each video in the sidebar shows a **+** in its thumbnail's corner when you point at it. Click it
+  to queue that video without leaving the page. Queued videos show a **✓**, and clicking it takes
+  them out. Playlists and mixes have no +.
 - The Karaoke panel lists the queue under **Up next**. Use ↑ ↓ to reorder and ✕ to remove a song.
   **Next song ▶** skips to the next song now.
 - When a song ends, the next one starts by itself. In AI mode it starts without the countdown:
