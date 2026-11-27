@@ -118,7 +118,11 @@
   </main>
   <div id="toast" role="status"></div>
   <script>
-    const K = new URLSearchParams(location.search).get('k') || '';
+    // Two ways in: the karaoke computer's own server on the Wi-Fi (…/?k=secret), or the relay
+    // (…/r/<room>#k=secret: the # part never leaves this phone), which only introduces this phone
+    // to the karaoke computer; then they talk directly over the Wi-Fi (WebRTC).
+    const RELAY = /^\/r\/[\w-]{16,40}$/.test(location.pathname);
+    const K = (RELAY ? new URLSearchParams(location.hash.slice(1)) : new URLSearchParams(location.search)).get('k') || '';
     const $ = (id) => document.getElementById(id);
     const NAME_KEY = 'karaoke-name';
     try { $('name').value = localStorage.getItem(NAME_KEY) || ''; } catch {}
@@ -128,6 +132,11 @@
     function say(text, kind = '') { $('msg').textContent = text; $('msg').className = kind; }
 
     async function api(path, body, query = {}) {
+      if (RELAY) {
+        const r = await rtcCall(path, body, query);
+        if (r.status >= 400) throw new Error(r.body?.error || 'Something went wrong');
+        return r.body;
+      }
       const qs = new URLSearchParams({ k: K, ...query });
       const r = await fetch(`/api/${path}?${qs}`, body
         ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
@@ -210,6 +219,7 @@
         if (key !== lastKey) { lastKey = key; render(last); }
       } catch (err) {
         $('conn').textContent = err.message === 'Failed to fetch' ? 'Can\'t reach the karaoke computer: same Wi-Fi?' : err.message;
+        if (RELAY && err.message !== 'Scan the QR code on the karaoke screen again') { $('conn').textContent = rtc.status; }
         $('conn').className = 'bad';
       }
     }
@@ -308,8 +318,105 @@
       $('add').disabled = false;
     });
 
+    // ---------- through the relay: a direct connection to the karaoke computer ----------
+    const ICE_SERVERS = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+    const rtc = { ws: null, pc: null, ch: null, ready: false, denied: false, waiting: [], calls: new Map(), nextId: 1,
+      status: 'Connecting to the karaoke screen…' };
+
+    function relayConnect() {
+      const room = location.pathname.split('/')[2];
+      const ws = new WebSocket(`${location.origin.replace(/^http/, 'ws')}/ws/${room}?role=phone`);
+      rtc.ws = ws;
+      ws.onmessage = (e) => {
+        let m;
+        try { m = JSON.parse(e.data); } catch { return; }
+        if (m.type === 'hello' || m.type === 'host') {
+          if (m.host || m.online) offer();
+          else { closePeer(); rtc.status = 'The karaoke screen isn\'t connected: is its phone queue on?'; }
+        } else if (m.type === 'signal') onSignal(m.data);
+      };
+      ws.onclose = () => {
+        if (rtc.ws !== ws) return;
+        closePeer();
+        rtc.status = 'Can\'t reach the phone queue: trying again…';
+        setTimeout(relayConnect, 3000);
+      };
+    }
+
+    const signal = (data) => { if (rtc.ws?.readyState === 1) rtc.ws.send(JSON.stringify({ type: 'signal', data })); };
+
+    function closePeer() {
+      rtc.ready = false;
+      try { rtc.ch?.close(); } catch {}
+      try { rtc.pc?.close(); } catch {}
+      rtc.pc = rtc.ch = null;
+    }
+
+    async function offer() {
+      closePeer();
+      rtc.status = 'Connecting to the karaoke screen…';
+      const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+      const ch = pc.createDataChannel('kk');
+      rtc.pc = pc; rtc.ch = ch; rtc.pendingIce = [];
+      ch.onopen = () => ch.send(JSON.stringify({ t: 'auth', k: K }));
+      ch.onmessage = (e) => {
+        let m;
+        try { m = JSON.parse(e.data); } catch { return; }
+        if (m.t === 'auth') {
+          if (m.ok) { rtc.ready = true; rtc.waiting.splice(0).forEach((w) => w()); }
+          else { rtc.denied = true; rtc.status = 'Scan the QR code on the karaoke screen again'; }
+        } else if (m.t === 'reply') {
+          const c = rtc.calls.get(m.id);
+          if (c) { rtc.calls.delete(m.id); c(m); }
+        }
+      };
+      ch.onclose = () => { if (rtc.ch === ch) rtc.ready = false; };
+      pc.onicecandidate = (e) => { if (e.candidate) signal({ candidate: e.candidate.toJSON() }); };
+      pc.onconnectionstatechange = () => {
+        if (rtc.pc !== pc || pc.connectionState !== 'failed') return;
+        closePeer();
+        rtc.status = 'Can\'t connect to the karaoke screen: same Wi-Fi? Trying again…';
+        setTimeout(() => { if (!rtc.pc && rtc.ws?.readyState === 1) offer(); }, 3000);
+      };
+      await pc.setLocalDescription(await pc.createOffer());
+      signal({ sdp: pc.localDescription.toJSON() });
+    }
+
+    async function onSignal(d) {
+      const pc = rtc.pc;
+      if (!pc || !d) return;
+      if (d.sdp) {
+        await pc.setRemoteDescription(d.sdp);
+        for (const c of rtc.pendingIce.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+      } else if (d.candidate) {
+        if (!pc.remoteDescription) rtc.pendingIce.push(d.candidate);
+        else await pc.addIceCandidate(d.candidate).catch(() => {});
+      }
+    }
+
+    /** A call to the karaoke computer, as the local server's /api/… → { status, body } */
+    async function rtcCall(path, body, query) {
+      if (rtc.denied) throw new Error('Scan the QR code on the karaoke screen again');
+      if (!rtc.ready) {
+        await new Promise((resolve, reject) => {
+          rtc.waiting.push(resolve);
+          setTimeout(() => reject(new Error(rtc.status)), 8000);
+        });
+      }
+      const id = rtc.nextId++;
+      return new Promise((resolve, reject) => {
+        rtc.calls.set(id, resolve);
+        rtc.ch.send(JSON.stringify({ t: 'call', id, path, body: body || undefined, query }));
+        setTimeout(() => { if (rtc.calls.delete(id)) reject(new Error('The karaoke screen didn\'t answer: try again')); }, 15000);
+      });
+    }
+
     if (!K) { $('conn').textContent = 'Scan the QR code on the karaoke screen to join'; $('conn').className = 'bad'; }
-    else { refresh(); setInterval(refresh, 3000); }
+    else {
+      if (RELAY) relayConnect();
+      refresh();
+      setInterval(refresh, 3000);
+    }
   </script>
 </body>
 </html>

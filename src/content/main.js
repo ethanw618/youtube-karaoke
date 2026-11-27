@@ -172,7 +172,8 @@ async function partyTick() {
     const now = id ? { id, title: getVideoTitle(), singer: st.nowSong?.id === id ? st.nowSong.singer : undefined } : null;
     const paused = !!getVideo()?.paused && !st.handover;
     const r = await send({ type: M.PARTY_SYNC, queue: st.queue, now, shuffle: !!st.params.shuffle, paused });
-    st.party.running = !!r?.ok;
+    // through the relay: phones can connect only while it's reached (requests still come in)
+    st.party.running = !!r?.ok && (!r.relay || r.relay.online);
     st.party.joinUrl = r?.ok ? r.joinUrl : null;
     if (r?.host) st.party.host = r.host;
     const wait = PARTY_RESTART_MS[st.party.host?.state ?? 'off'];

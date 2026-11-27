@@ -10,17 +10,12 @@
 
 import http from 'node:http';
 import os from 'node:os';
-import crypto from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { PARTY_PORT, parseVideoLink, QUEUE_OPS, CONTROL_OPS } from '../src/shared/party.js';
-import { cleanSinger, isVideoId, normalizeQueue } from '../src/shared/queue.js';
-import { searchYouTube } from './youtube-search.mjs';
+import { PARTY_PORT } from '../src/shared/party.js';
+import { PartyRoom, oembedTitle } from '../src/shared/party-room.js';
+import { searchYouTube } from '../src/shared/youtube-search.js';
 
-const HOST_SEEN_MS = 10000; // the karaoke tab counts as connected this long after its last sync
-const MAX_INBOX = 200;
-const RATE = { windowMs: 60000, max: 30 }; // requests per phone (IP) per minute
-const RATE_SWEEP_AT = 256; // phones remembered before the quiet ones are dropped
 const PHONE_PAGE = fileURLToPath(new URL('./phone.html', import.meta.url));
 
 /** This computer's address on the local network (Wi-Fi or Ethernet), as phones reach it. */
@@ -46,15 +41,11 @@ export function startPartyServer({ port = PARTY_PORT, host = null, secret, noTit
   const ADDRESS = lanAddress(host);
   const JOIN_URL = `http://${ADDRESS}:${PORT}/?k=${SECRET}`;
 
-  const state = {
-    inbox: [], // requests from phones, not yet collected by the karaoke tab
-    queue: [], // the queue as the karaoke tab last said (it decides)
-    now: null, // the song on screen: { id, title, singer? }
-    shuffle: false, // the karaoke tab plays the queue in random order
-    paused: false, // the song on screen is paused
-    hostSeen: 0,
-  };
-  const hits = new Map(); // ip → times of recent requests
+  const room = new PartyRoom({
+    secret: SECRET,
+    videoTitle: noTitles ? async () => '' : (id) => oembedTitle(id),
+    search: noTitles ? async () => [] : (q) => searchYouTube(q), // tests: no network
+  });
 
   function send(res, status, body, type = 'application/json; charset=utf-8') {
     res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -70,107 +61,6 @@ export function startPartyServer({ port = PARTY_PORT, host = null, secret, noTit
       chunks.push(c);
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-  }
-
-  const secretOk = (u) => {
-    const k = u.searchParams.get('k') || '';
-    const a = Buffer.from(k), b = Buffer.from(SECRET);
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  };
-
-  function limited(ip) {
-    const now = Date.now();
-    // phones that have gone quiet are forgotten, so the table only holds the last minute's
-    if (hits.size > RATE_SWEEP_AT) {
-      for (const [k, ts] of hits) if (!ts.length || now - ts[ts.length - 1] >= RATE.windowMs) hits.delete(k);
-    }
-    const recent = (hits.get(ip) || []).filter((t) => now - t < RATE.windowMs);
-    recent.push(now);
-    hits.set(ip, recent.slice(-(RATE.max + 1)));
-    return recent.length > RATE.max;
-  }
-
-  /** A video's title from YouTube's oEmbed ('' if it can't be had in a few seconds). */
-  async function videoTitle(id) {
-    if (noTitles) return ''; // tests: no network
-    try {
-      const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`,
-        { signal: AbortSignal.timeout(4000) });
-      if (!r.ok) return '';
-      const j = await r.json();
-      return typeof j.title === 'string' ? j.title.slice(0, 200) : '';
-    } catch {
-      return '';
-    }
-  }
-
-  /** Phones: what's queued and on screen, and their requests the karaoke tab hasn't picked up. */
-  function phoneState() {
-    return {
-      queue: state.queue,
-      now: state.now,
-      connected: Date.now() - state.hostSeen < HOST_SEEN_MS,
-      shuffle: state.shuffle,
-      paused: state.paused,
-      waiting: state.inbox.filter((o) => o.op === 'add').map(({ id, title, singer }) => ({ id, title, singer })),
-    };
-  }
-
-  async function onPhoneRequest(req, res, ip) {
-    if (limited(ip)) return send(res, 429, { error: 'Too many requests: wait a minute' });
-    let body;
-    try { body = await readJson(req, 4096); } catch { return send(res, 400, { error: 'Bad request' }); }
-    const singer = cleanSinger(body.singer);
-    const op = body.op;
-    if (op === 'add') {
-      if (!singer) return send(res, 400, { error: 'Type your name first' });
-      const id = parseVideoLink(body.link);
-      if (!id) return send(res, 400, { error: "That isn't a YouTube video link" });
-      if (state.queue.some((s) => s.id === id) || state.inbox.some((o) => o.op === 'add' && o.id === id)) {
-        return send(res, 409, { error: 'That song is already in the queue' });
-      }
-      if (state.inbox.length >= MAX_INBOX) return send(res, 503, { error: 'The queue is busy: try again soon' });
-      // the title from the phone's search results, else looked up
-      const title = (typeof body.title === 'string' && body.title.trim().slice(0, 200)) || await videoTitle(id);
-      state.inbox.push({ op, id, title, singer, at: Date.now() });
-      return send(res, 200, { ok: true, id, title });
-    }
-    if (state.inbox.length >= MAX_INBOX) return send(res, 503, { error: 'The queue is busy: try again soon' });
-    if (QUEUE_OPS.includes(op) && isVideoId(body.id)) {
-      // a song still waiting to be picked up just goes; a queued one is the karaoke tab's to change
-      const waiting = state.inbox.findIndex((o) => o.op === 'add' && o.id === body.id);
-      if (op === 'remove' && waiting >= 0) state.inbox.splice(waiting, 1);
-      else state.inbox.push({ op, id: body.id, singer, at: Date.now() });
-      return send(res, 200, { ok: true });
-    }
-    if (CONTROL_OPS.includes(op)) {
-      state.inbox.push({ op, nowId: isVideoId(body.nowId) ? body.nowId : null, on: body.on === true, singer, at: Date.now() });
-      if (op === 'pause' || op === 'play') state.paused = op === 'pause'; // shown at once; the tab's next sync says for sure
-      if (op === 'shuffle') state.shuffle = body.on === true;
-      return send(res, 200, { ok: true });
-    }
-    return send(res, 400, { error: 'Bad request' });
-  }
-
-  /** The karaoke tab, every 2 s: its queue and song in, the phones' requests out. */
-  async function onHostSync(req, res) {
-    let body;
-    try { body = await readJson(req); } catch { return send(res, 400, { error: 'Bad request' }); }
-    state.queue = normalizeQueue(body.queue);
-    const now = body.now && isVideoId(body.now.id)
-      ? { id: body.now.id, title: typeof body.now.title === 'string' ? body.now.title.slice(0, 200) : '', singer: cleanSinger(body.now.singer) || undefined }
-      : null;
-    state.now = now;
-    state.shuffle = body.shuffle === true;
-    state.paused = body.paused === true;
-    state.hostSeen = Date.now();
-    const ops = state.inbox.splice(0);
-    // the tab said how things were before it saw these: what phones just asked for shows meanwhile
-    for (const o of ops) {
-      if (o.op === 'pause' || o.op === 'play') state.paused = o.op === 'pause';
-      if (o.op === 'shuffle') state.shuffle = o.on;
-    }
-    return send(res, 200, { ok: true, joinUrl: JOIN_URL, ops });
   }
 
   const isLoopback = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
@@ -189,21 +79,29 @@ export function startPartyServer({ port = PARTY_PORT, host = null, secret, noTit
           || req.headers['x-karaoke-host'] !== '1' || (origin && !origin.startsWith('chrome-extension://'))) {
           return send(res, 403, { error: 'Forbidden' });
         }
-        if (u.pathname === '/host/sync' && req.method === 'POST') return await onHostSync(req, res);
+        if (u.pathname === '/host/sync' && req.method === 'POST') {
+        let body;
+        try { body = await readJson(req); } catch { return send(res, 400, { error: 'Bad request' }); }
+        return send(res, 200, { ok: true, joinUrl: JOIN_URL, ops: room.hostSync(body) });
+      }
         return send(res, 404, { error: 'Not found' });
       }
       if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/index.html')) {
         return send(res, 200, await readFile(PHONE_PAGE), 'text/html; charset=utf-8');
       }
       if (u.pathname.startsWith('/api/')) {
-        if (!secretOk(u)) return send(res, 403, { error: 'Scan the QR code on the karaoke screen again' });
-        if (u.pathname === '/api/state' && req.method === 'GET') return send(res, 200, phoneState());
+        if (!room.checkSecret(u.searchParams.get('k') || '')) return send(res, 403, { error: 'Scan the QR code on the karaoke screen again' });
+        if (u.pathname === '/api/state' && req.method === 'GET') return send(res, 200, room.phoneState());
         if (u.pathname === '/api/search' && req.method === 'GET') {
-          if (limited(ip)) return send(res, 429, { error: 'Too many requests: wait a minute' });
-          if (noTitles) return send(res, 200, { results: [] }); // tests: no network
-          return send(res, 200, { results: await searchYouTube(u.searchParams.get('q')) });
+          const r = await room.search(u.searchParams.get('q'), ip);
+          return send(res, r.status, r.body);
         }
-        if (u.pathname === '/api/request' && req.method === 'POST') return await onPhoneRequest(req, res, ip);
+        if (u.pathname === '/api/request' && req.method === 'POST') {
+          let body;
+          try { body = await readJson(req, 4096); } catch { return send(res, 400, { error: 'Bad request' }); }
+          const r = await room.request(body, ip);
+          return send(res, r.status, r.body);
+        }
       }
       return send(res, 404, 'Not found', 'text/plain');
     } catch (err) {

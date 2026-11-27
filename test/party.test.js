@@ -130,7 +130,7 @@ test('companion server: phones ask, the karaoke tab collects; strangers are refu
 });
 
 test('YouTube search: the plain videos from a results page, no live streams', async () => {
-  const { searchResults } = await import('../party/youtube-search.mjs');
+  const { searchResults } = await import('../src/shared/youtube-search.js');
   const vr = (id, title, length) => ({ videoRenderer: { videoId: id, title: { runs: [{ text: title }] }, ownerText: { runs: [{ text: 'A Channel' }] }, ...(length ? { lengthText: { simpleText: length } } : {}) } });
   const data = { contents: { sections: [
     { itemSectionRenderer: { contents: [vr('aaaaaaaaaaa', 'Made-up Song', '3:45'), { shortsLockupViewModel: { id: 'x' } }, vr('bbbbbbbbbbb', 'Made-up Live', null)] } },

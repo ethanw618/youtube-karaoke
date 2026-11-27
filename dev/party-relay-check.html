@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Phone queue relay check</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+    code, a { word-break: break-all; }
+    li { margin: 2px 0; }
+  </style>
+</head>
+<body>
+  <h1>Phone queue relay check</h1>
+  <p>Dev-only, with <code>node dev/relay-standin.mjs</code>: this page plays the karaoke computer.
+    It hosts a room through the stand-in relay with the extension's own code
+    (src/offscreen/party-host.js), and acts as the karaoke tab every 2 s. Open the phone link in
+    another tab and use it as a phone. Search returns made-up results.</p>
+  <p>Relay: <b id="relay">…</b></p>
+  <p>Phone link: <a id="join" target="_blank"></a></p>
+  <h2>Now</h2><div id="now"></div>
+  <h2>Queue</h2><ol id="queue"></ol>
+  <h2>Controls received</h2><ol id="controls"></ol>
+  <script type="module">
+    import { PartyHost } from '../src/offscreen/party-host.js';
+    import { applyPartyOps, partyControls } from '../src/shared/party.js';
+
+    const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+    const host = new PartyHost({
+      relayUrl: location.origin, room: rid() + rid(), token: rid() + rid(), secret: rid(),
+      deps: {
+        search: async (q) => [1, 2, 3].map((n) => ({ id: `made${n}up${n}xyz`.slice(0, 11), title: `Made-up result ${n} for "${q}"`, channel: 'A Channel', length: '3:0' + n })),
+        videoTitle: async () => 'A made-up video title',
+      },
+    });
+    let queue = [{ id: 'aaaaaaaaaaa', title: 'Made-up song A' }, { id: 'bbbbbbbbbbb', title: 'Made-up song B' }];
+    let now = { id: 'ccccccccccc', title: 'Made-up song now', singer: 'Cat' }, paused = false, shuffle = false;
+    const $ = (id) => document.getElementById(id);
+    window.check = { host, get queue() { return queue; }, get now() { return now; }, get paused() { return paused; }, get shuffle() { return shuffle; }, controls: [] };
+    $('join').href = $('join').textContent = host.joinUrl;
+    setInterval(() => {
+      const r = host.sync({ queue, now, shuffle, paused });
+      queue = applyPartyOps(queue, r.ops).queue;
+      for (const c of partyControls(r.ops)) {
+        window.check.controls.push(c);
+        if (c.op === 'pause') paused = true;
+        if (c.op === 'play') paused = false;
+        if (c.op === 'shuffle') shuffle = c.on;
+        if (c.op === 'next' && c.nowId === now.id && queue.length) { now = queue[0]; queue = queue.slice(1); }
+      }
+      $('relay').textContent = r.relay.online ? 'online' : `offline ${r.relay.error || ''}`;
+      $('now').textContent = `${now.title}${now.singer ? ` · ${now.singer}` : ''}${paused ? ' (paused)' : ''}${shuffle ? ' (random order)' : ''}`;
+      $('queue').replaceChildren(...queue.map((s) => Object.assign(document.createElement('li'), { textContent: `${s.title}${s.singer ? ` · ${s.singer}` : ''}` })));
+      $('controls').replaceChildren(...window.check.controls.map((c) => Object.assign(document.createElement('li'), { textContent: JSON.stringify(c) })));
+    }, 2000);
+  </script>
+</body>
+</html>

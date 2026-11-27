@@ -13,11 +13,16 @@ import { MIC_CONSTRAINTS, micLevel, softClipCurve } from '../audio/mic.js';
 import { underrunWatch } from '../audio/underrun-watch.js';
 import { failReason } from '../audio/ai/fail-reason.js';
 import { decodePcm16 } from '../shared/pcm.js';
+import { PartyHost } from './party-host.js';
 
 let session = null;
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target !== 'offscreen') return;
+  if (msg.type === M.OFFSCREEN_PARTY) {
+    sendResponse(onParty(msg));
+    return;
+  }
   if (msg.type === M.OFFSCREEN_PRE) {
     if (!session) { sendResponse(null); return; }
     onPre(session, msg).then(sendResponse, () => sendResponse(null));
@@ -236,6 +241,28 @@ async function probePageGpu() {
   } catch (e) {
     return `page: requestAdapter threw ${e && e.message}`;
   }
+}
+
+// ---------- the phone queue, hosted here through the relay (party-host.js) ----------
+
+let partyHost = null; // lives with this document, i.e. while the karaoke is on
+
+function onParty(msg) {
+  if (msg.op === 'start') {
+    const same = partyHost && partyHost.joinUrl.startsWith(`${msg.relayUrl.replace(/\/+$/, '')}/r/${msg.room}#`);
+    if (!same) {
+      partyHost?.stop();
+      partyHost = new PartyHost({ relayUrl: msg.relayUrl, room: msg.room, token: msg.token, secret: msg.secret });
+    }
+    return true;
+  }
+  if (msg.op === 'stop') {
+    partyHost?.stop();
+    partyHost = null;
+    return true;
+  }
+  if (msg.op === 'sync') return partyHost ? partyHost.sync(msg.body) : null;
+  return null;
 }
 
 // ---------- a queued song's start, separated ahead (engine-worker.js 'pre') ----------
@@ -626,6 +653,8 @@ function fail(err) {
 }
 
 function stop() {
+  partyHost?.stop();
+  partyHost = null;
   const s = session;
   if (!s) return;
   session = null;

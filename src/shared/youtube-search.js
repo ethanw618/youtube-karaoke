@@ -1,5 +1,6 @@
-// YouTube search for the phone page: the companion server reads YouTube's own results page (the
-// data it's built from) and keeps the plain videos. No API key; nothing but the search goes out.
+// YouTube search for the phone page: YouTube's own results page (the data it's built from), read
+// by the local server (party/) or the extension (relay mode), keeping the plain videos. No API key;
+// nothing but the search goes out.
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const MAX_RESULTS = 15;
@@ -30,12 +31,13 @@ export function searchResults(data) {
 }
 
 /** Searches YouTube. @returns the videos found ([] if YouTube can't be reached or read) */
-export async function searchYouTube(query) {
+export async function searchYouTube(query, fetchFn = fetch) {
   const q = String(query || '').trim().slice(0, 100);
   if (!q) return [];
   try {
-    const r = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, {
-      // SOCS: past the cookie-consent page some countries get first
+    const r = await fetchFn(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, {
+      // SOCS: past the cookie-consent page some countries get first (in Node: a browser keeps
+      // its own User-Agent and cookies, and ignores these)
       headers: { 'User-Agent': UA, 'Accept-Language': 'en,zh;q=0.8', Cookie: 'SOCS=CAI' },
       signal: AbortSignal.timeout(8000),
     });

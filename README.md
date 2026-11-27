@@ -81,7 +81,14 @@ The **Karaoke** button in the top-right of the video opens the panel:
 
 ### Phones (QR code)
 
-People in the room can add songs and use the controls from their phones, over your Wi-Fi only.
+People in the room can add songs and use the controls from their phones, over your Wi-Fi.
+
+**With the relay** (`RELAY_URL` set in `src/shared/relay-config.js`; [relay/README.md](relay/README.md)
+deploys it), there's nothing to install: press **📱 Start phone queue** in the Karaoke panel and
+phones scan the QR code. The relay only introduces each phone to this computer; then they talk
+directly over the Wi-Fi, and the room's secret never reaches it.
+
+**Without it**, phones use a small server on this computer instead:
 
 1. **Once**: in the `youtube-karaoke` folder, open `party` and double-click
    **Install phone queue.command** (macOS; if it says it's from an unidentified developer,
@@ -116,6 +123,8 @@ People in the room can add songs and use the controls from their phones, over yo
     freeze at a time, `?words` for word timing, `?queue`, `?party`, `?en` for an English duet.
   - `dev/ai-demo.html` runs the AI on a test mix (`dev/make-test-voice.sh` first).
   - `dev/qr-check.html` checks the QR encoder against the browser's own QR reader.
+  - `node dev/relay-standin.mjs` runs the phone queue's relay locally; open
+    `http://localhost:8789/dev/party-relay-check.html` to host a room with it.
 - The vocal remover is swappable (`src/audio/engines/registry.js`). To try the buffered test engine,
   run `chrome.storage.local.set({ devEngine: 'classic-buffered-test' })` in the extension's
   service-worker console, and `chrome.storage.local.remove('devEngine')` to undo it.

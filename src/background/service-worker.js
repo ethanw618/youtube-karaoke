@@ -10,6 +10,44 @@ import { searchLoose, autoQueries } from '../lyrics/search.js';
 import { applyAutoOffset, applyManualOffset } from '../shared/offset-rules.js';
 import { isVideoId } from '../shared/queue.js';
 import { PARTY_PORT } from '../shared/party.js';
+import { RELAY_URL } from '../shared/relay-config.js';
+
+// ---------- the phone queue through the relay: hosted by the offscreen document ----------
+
+const ROOM_HOURS = 12; // the room (its QR code) lasts this long, so phones stay in across restarts
+const randomId = (bytes) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(bytes))))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** The relay's address: storage's (a dev or a fork), else relay-config.js's; '' for none. */
+async function relayUrl() {
+  const { relayUrl: own } = await chrome.storage.local.get('relayUrl').catch(() => ({}));
+  const url = typeof own === 'string' ? own : RELAY_URL;
+  return /^https?:\/\/[^\s]+$/.test(url) ? url.replace(/\/+$/, '') : '';
+}
+
+/** This computer's room on the relay: its id (in the QR link), secret (in its #) and host token. */
+async function relayRoom(url) {
+  const { partyRoom: r } = await chrome.storage.local.get('partyRoom').catch(() => ({}));
+  if (r && r.url === url && Date.now() - r.at < ROOM_HOURS * 3600 * 1000) return r;
+  const room = { url, room: randomId(12), secret: randomId(9), token: randomId(18), at: Date.now() };
+  await chrome.storage.local.set({ partyRoom: room });
+  return room;
+}
+
+let relayHost = { state: 'off', error: null };
+
+async function relayStart(url) {
+  const r = await relayRoom(url);
+  const ok = await toOffscreen({ type: M.OFFSCREEN_PARTY, op: 'start', relayUrl: url, room: r.room, token: r.token, secret: r.secret });
+  relayHost = ok ? { state: 'starting', error: null } : { state: 'off', error: null }; // no offscreen: the karaoke is off
+  return relayHost;
+}
+
+function relayStop() {
+  relayHost = { state: 'off', error: null };
+  toOffscreen({ type: M.OFFSCREEN_PARTY, op: 'stop' });
+  return relayHost;
+}
 
 // The phone queue's server, run by Chrome while this port is open (native messaging host
 // party/native-host.mjs; an open port also keeps this service worker running).
@@ -166,6 +204,7 @@ async function startKaraoke(tabId, streamId) {
 
 async function stopKaraoke() {
   partyHostStop(); // the phone queue goes with the karaoke (it starts again with it, if left on)
+  relayHost = { state: 'off', error: null }; // (the relay's room host goes with the offscreen document)
   const { karaokeTabId } = await getSession();
   await setSession({ karaokeTabId: null, status: null });
   await toOffscreen({ type: M.OFFSCREEN_STOP });
@@ -335,12 +374,20 @@ const HANDLERS = {
   [M.PRE_STATUS](msg) { return toOffscreen({ ...msg, type: M.OFFSCREEN_PRE, op: 'status' }); },
   [M.PRE_PREFILL](msg) { return toOffscreen({ ...msg, type: M.OFFSCREEN_PRE, op: 'prefill' }); },
 
-  [M.PARTY_HOST]({ on }) {
+  async [M.PARTY_HOST]({ on }) {
+    const url = await relayUrl();
+    if (url) return on ? relayStart(url) : relayStop();
     if (on) partyHostStart(); else partyHostStop();
     return partyHostState();
   },
 
   async [M.PARTY_SYNC]({ queue, now, shuffle, paused }) {
+    if (await relayUrl()) {
+      const r = await toOffscreen({ type: M.OFFSCREEN_PARTY, op: 'sync', body: { queue, now, shuffle: shuffle === true, paused: paused === true } });
+      if (!r?.ok) { relayHost = { state: 'off', error: null }; return { ok: false, host: relayHost }; }
+      relayHost = { state: r.relay.online ? 'running' : 'starting', error: r.relay.error };
+      return { ok: true, joinUrl: r.joinUrl, ops: r.ops, relay: r.relay, host: relayHost };
+    }
     try {
       const r = await fetch(`http://127.0.0.1:${PARTY_PORT}/host/sync`, {
         method: 'POST',

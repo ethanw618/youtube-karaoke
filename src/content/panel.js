@@ -292,7 +292,9 @@ export class Panel {
         ? `One-time setup first: in the extension's folder (the one loaded in chrome://extensions), open party and double-click "Install phone queue.command" (or run npm run party:install). It starts by itself once that's done. If the setup can't find the extension: npm run party:install -- --id ${globalThis.chrome?.runtime?.id ?? '<its ID>'}`
         : state === 'failed'
           ? `The phone queue didn't start${host.error ? `: ${host.error}` : ''}. Press Stop, then Start to try again.`
-          : 'Starting the phone queue…';
+          : state === 'starting' && host?.error
+            ? `Can't reach the phone queue's relay yet (${host.error}). Trying again…`
+            : 'Starting the phone queue…';
     const qr = this.#q('.kk-party-qr');
     if (qr.dataset.url !== (joinUrl || '')) {
       qr.dataset.url = joinUrl || '';

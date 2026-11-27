@@ -14,6 +14,9 @@ export const OFFSCREEN_PASSTHROUGH = 'offscreen:passthrough'; // { on }
 export const OFFSCREEN_CONTROL = 'offscreen:control'; // { op, value }
 // a queued song's start, separated ahead (engine-worker.js 'pre'): { op: 'audio'|'status'|'prefill', … }
 export const OFFSCREEN_PRE = 'offscreen:pre';
+// the phone queue hosted here, through the relay (offscreen/party-host.js):
+//   { op: 'start', relayUrl, room, token, secret } | { op: 'stop' } | { op: 'sync', body } → its sync
+export const OFFSCREEN_PARTY = 'offscreen:party';
 
 // offscreen → service worker
 // { latencySeconds, mono, micError, error, engine, engineState, progress, failReason, underruns }
