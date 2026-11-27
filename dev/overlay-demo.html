@@ -68,10 +68,16 @@
   - text: 天光那遍
     start_ms: 15200
 `;
+    // ?en: an English duet (made-up lines), labelled M / F / Both rather than 男 / 女 / 合
+    const LRC_EN = `[00:05.00]男：Paper boats along the river
+[00:08.20]女：Lantern light upon your face
+[00:11.40]Who remembers (that one summer)
+[00:14.60]合：Sing it till the morning comes`;
     const player = document.getElementById('movie_player');
     const overlay = new Overlay(player);
     const useWords = new URLSearchParams(location.search).has('words');
-    const lines = singerMarks(useWords ? linesFromLyricsfile(parseLyricsfile(LYRICSFILE)) : buildLines(parseLrc(LRC)));
+    const useEn = new URLSearchParams(location.search).has('en');
+    const lines = singerMarks(useWords ? linesFromLyricsfile(parseLyricsfile(LYRICSFILE)) : buildLines(parseLrc(useEn ? LRC_EN : LRC)));
     overlay.setSchedule(buildSchedule(lines));
     let offset = 0;
     const panel = new Panel(player, {

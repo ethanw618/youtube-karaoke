@@ -154,19 +154,26 @@ test('a line sung by both at once with different words shows as two lines togeth
   assert.deepEqual(at3.map((x) => x?.text), ['bc', 'xy']);
   assert.ok(at3.every((x) => x.pair));
   assert.deepEqual(at3.map((x) => x.singer), ['male', 'female']);
-  assert.deepEqual(at3.map((x) => x.label), ['男', '女']);
+  assert.deepEqual(at3.map((x) => x.label), ['M', 'F']);
   // after the pair, the next line in the upper place
   const at6 = frameState(s, 6).slots;
   assert.equal(at6[0]?.text, 'dd');
-  assert.equal(at6[0].label, '女');
+  assert.equal(at6[0].label, 'F');
 });
 
 test('a label where the singer changes, not on every line', () => {
   const lines = [['male', 0], ['male', 2], ['female', 4], ['both', 6], [null, 8]]
-    .map(([singer, t], k) => ({ start: t, end: t + 2, text: `l${k}`, ...(singer ? { singer } : {}) }));
+    .map(([singer, t], k) => ({ start: t, end: t + 2, text: `行${k}`, ...(singer ? { singer } : {}) }));
   const s = buildSchedule(lines);
   const label = (k) => s.items.find((it) => it.index === k).label;
   assert.deepEqual([0, 1, 2, 3, 4].map(label), ['男', null, '女', '合', null]);
+});
+
+test('English lyrics get English labels', () => {
+  const lines = [['male', 0], ['female', 2], ['both', 4]]
+    .map(([singer, t], k) => ({ start: t, end: t + 2, text: `made up line ${k}`, singer }));
+  const s = buildSchedule(lines);
+  assert.deepEqual(s.items.map((it) => it.label), ['M', 'F', 'Both']);
 });
 
 test("a pair doesn't move the lines after it to the other place, or hold them up", () => {

@@ -7,12 +7,20 @@ import { bracketRanges } from './backing.js';
 
 const OTHER = { male: 'female', female: 'male', low: 'high', high: 'low', voice1: 'voice2', voice2: 'voice1' };
 const LABEL = { male: '男', low: '男', female: '女', high: '女', both: '合' };
+const LABEL_EN = { male: 'M', low: 'M', female: 'F', high: 'F', both: 'Both' };
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff]/u;
+
+/** Whether lyrics are in Chinese, Japanese or Korean (their labels are 男 / 女 / 合). */
+export const cjkLyrics = (lines) => lines.some((l) => CJK.test(l.text || ''));
 
 /** The other singer of a duet, or null (both, or not known). */
 export const otherSinger = (s) => OTHER[s] ?? null;
 
-/** The KTV label for a singer: 男 / 女 / 合, or a named singer's name; null if not known. */
-export const singerLabel = (s, name = null) => LABEL[s] ?? ((s === 'voice1' || s === 'voice2') ? name : null);
+/**
+ * The KTV label for a singer: 男 / 女 / 合 (M / F / Both for lyrics not in Chinese, Japanese or
+ * Korean), or a named singer's name; null if not known.
+ */
+export const singerLabel = (s, name = null, cjk = true) => (cjk ? LABEL : LABEL_EN)[s] ?? ((s === 'voice1' || s === 'voice2') ? name : null);
 
 /**
  * @param {{ start: number, end: number, text: string, singer?: string, words?: Array<{ start, end, from, to, overlap? }> }} line

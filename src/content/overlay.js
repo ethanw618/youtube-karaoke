@@ -88,7 +88,7 @@ export class Overlay {
     if (!slot) { this.#hideLine(line); return; }
     // a shown line keeps its label: one appearing or going as voices are told apart would shift
     // the text sideways (its colour may still change: it only shows as the line is sung)
-    if (line.index !== slot.index || line.text !== slot.text) this.#setText(line, slot.text, slot.index, slot.label ? `${slot.label}：` : '');
+    if (line.index !== slot.index || line.text !== slot.text) this.#setText(line, slot.text, slot.index, slot.label ? slot.label + (/^[\x20-\x7e]+$/.test(slot.label) ? ': ' : '：') : '');
     // sung at once by both, with different words: the two parts centred, KTV style
     if (line.pair !== slot.pair) { line.box.classList.toggle('kk-pair', slot.pair); line.pair = slot.pair; }
     // a duet: the sung colour follows who sings the line (overlay.css .kk-s-*)

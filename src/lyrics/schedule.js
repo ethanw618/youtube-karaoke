@@ -1,7 +1,7 @@
 // Hong Kong KTV-style lyric schedule: two slots (upper-left 0, lower-right 1) that alternate,
 // with a countdown before each run of lines that follows a break.
 
-import { splitDuetLine, singerLabel } from './duet.js';
+import { splitDuetLine, singerLabel, cjkLyrics } from './duet.js';
 
 // s a line stays lit after its last syllable before the next one takes its place (else it went
 // as its last syllable was still sweeping: 隔離, 12 lines left with 1–2 characters unlit)
@@ -61,9 +61,10 @@ export function buildSchedule(lines, { leadSec = 4, holdSec = 1 } = {}) {
   const items = [];
   const countdowns = [];
   let prevSinger;
+  const cjk = cjkLyrics(lines);
   const labelFor = (line, force) => {
     const s = line.singer ?? null;
-    const label = s && (force || s !== prevSinger) ? singerLabel(s, line.singerName) : null;
+    const label = s && (force || s !== prevSinger) ? singerLabel(s, line.singerName, cjk) : null;
     prevSinger = s;
     return label;
   };
@@ -86,7 +87,7 @@ export function buildSchedule(lines, { leadSec = 4, holdSec = 1 } = {}) {
         const capOf = (slot) => (run[k + (slot === soon ? 1 : 2)]?.line.start ?? Infinity) - READ_AHEAD;
         const m = placeFree(pair.main, capOf(slotOf.main), line.end), o = placeFree(pair.other, capOf(slotOf.other), line.end);
         runItems.push({ line: m.line, index, slot: slotOf.main, showFrom, pair: true, label: labelFor(pair.main, true) });
-        runItems.push({ line: o.line, index, slot: slotOf.other, showFrom, pair: true, label: singerLabel(pair.other.singer, line.otherName) });
+        runItems.push({ line: o.line, index, slot: slotOf.other, showFrom, pair: true, label: singerLabel(pair.other.singer, line.otherName, cjk) });
         free[slotOf.main] = m.free;
         free[slotOf.other] = o.free;
         prevSinger = undefined; // the line after a pair is labelled again

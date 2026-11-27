@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitDuetLine, otherSinger, singerLabel } from '../src/lyrics/duet.js';
+import { splitDuetLine, otherSinger, singerLabel, cjkLyrics } from '../src/lyrics/duet.js';
 
 const W = (start, end, from, to, overlap) => ({ start, end, from, to, ...(overlap ? { bracket: true, overlap: true } : {}) });
 
@@ -37,4 +37,13 @@ test('the other singer, and the KTV label for each', () => {
   assert.equal(singerLabel('both'), '合');
   assert.equal(singerLabel('voice1', 'Jace'), 'Jace');
   assert.equal(singerLabel(null), null);
+  assert.equal(singerLabel('low', null, false), 'M');
+  assert.equal(singerLabel('both', null, false), 'Both');
+  assert.equal(singerLabel('voice1', 'Jace', false), 'Jace');
+});
+
+test('tells CJK lyrics from others by their text', () => {
+  assert.equal(cjkLyrics([{ text: 'made up line' }, { text: '晚風' }]), true);
+  assert.equal(cjkLyrics([{ text: 'made up line' }, { text: 'another one' }]), false);
+  assert.equal(cjkLyrics([]), false);
 });
