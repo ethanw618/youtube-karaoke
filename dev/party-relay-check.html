@@ -11,7 +11,8 @@
 </head>
 <body>
   <h1>Phone queue relay check</h1>
-  <p>Dev-only, with <code>node dev/relay-standin.mjs</code>: this page plays the karaoke computer.
+  <p>Dev-only, with <code>node dev/relay-standin.mjs</code> (or <code>?relay=https://…</code> for a
+    deployed relay): this page plays the karaoke computer.
     It hosts a room through the stand-in relay with the extension's own code
     (src/offscreen/party-host.js), and acts as the karaoke tab every 2 s. Open the phone link in
     another tab and use it as a phone. Search returns made-up results.</p>
@@ -26,7 +27,8 @@
 
     const rid = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
     const host = new PartyHost({
-      relayUrl: location.origin, room: rid() + rid(), token: rid() + rid(), secret: rid(),
+      // ?relay=https://… hosts through a deployed relay instead of the stand-in
+      relayUrl: new URLSearchParams(location.search).get('relay') || location.origin, room: rid() + rid(), token: rid() + rid(), secret: rid(),
       deps: {
         search: async (q) => [1, 2, 3].map((n) => ({ id: `made${n}up${n}xyz`.slice(0, 11), title: `Made-up result ${n} for "${q}"`, channel: 'A Channel', length: '3:0' + n })),
         videoTitle: async () => 'A made-up video title',
