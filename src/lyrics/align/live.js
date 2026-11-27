@@ -289,7 +289,12 @@ export class LiveTiming {
       stats.push({ i, mean: Math.round(mean * 100) / 100, start: Math.round(start * 100) / 100 });
       const reject = (reason, detail = null) => { this.tried.set(i, { at: winTo, reason, mean: Math.round(mean * 100) / 100, start, detail }); };
       if (mean < MIN_LINE_LOGP) { reject('weak'); continue; } // not this text being sung (or no singing)
-      if (start < winFrom + EDGE || rawEnd > winTo - EDGE) { reject('edge'); continue; } // may be cut off
+      // may be cut off: waits for the next window. But while nothing here places the song, a clear
+      // line cut only at the window's end is kept for now (its start is sound; the next window,
+      // 5.85 s on, times all of it before it's sung): DINOSAUR's first loud line, 0.1 s too near
+      // the end, waited a window, and the whispered lines before it went by unshown
+      const cutEnd = rawEnd > winTo - EDGE;
+      if (start < winFrom + EDGE || (cutEnd && !(this.shift === null && mean >= STRONG_LINE_LOGP))) { reject('edge'); continue; }
       const ranges = this.#unitRanges(i, unitTok);
       const lastStart = winFrom + r.spans[ranges[ranges.length - 1][0]][0] * FRAME;
       let longest = 0; // the longest syllable before the last one

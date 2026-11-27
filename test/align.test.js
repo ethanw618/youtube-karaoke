@@ -890,3 +890,28 @@ test('until lines agree, a faint line far from the shift it was given is rejecte
   near.run({ hintD: 0 }); // within 4 s of the hint
   assert.ok(Math.abs(near.timed.get(3)?.start - 12) < 0.5);
 });
+
+test('while nothing places the song, a clear line cut by the window end is timed for now, then in full', () => {
+  // DINOSAUR: the first loud line ended 0.1 s too near the window's end and waited a window,
+  // while the whispered lines before it went by unshown. (Made-up lines.)
+  const song = [
+    { start: 2, end: 6, text: 'Hold my hand and sing with me' },
+    { start: 6, end: 10, text: 'My river and my roads, my sunshine' },
+  ];
+  const live = new LiveTiming(song);
+  feed(live, song, 30, 20, 38.8); // window ends 38.8: line 1 (36–40 at +30) is cut
+  live.run();
+  const first = live.timed.get(1);
+  assert.ok(first && Math.abs(first.start - 36) < 0.5, String(first?.start));
+  feed(live, song, 30, 38.8, 45);
+  live.run();
+  const full = live.timed.get(1);
+  assert.ok(full.margin > first.margin && Math.abs(full.start - 36) < 0.5);
+  // once lines agree on the shift, a cut line waits as before
+  const known = new LiveTiming(song);
+  known.shifts = [30, 30, 30];
+  feed(known, song, 30, 20, 38.8);
+  known.run();
+  assert.equal(known.timed.has(1), false);
+  assert.equal(known.tried.get(1)?.reason, 'edge');
+});
