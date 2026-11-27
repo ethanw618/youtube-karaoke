@@ -808,28 +808,34 @@ test("a duet's bracket shorter than the phrase before it goes with that phrase's
   assert.ok(Math.abs(br[0].start - main[3].start) < 1e-9 && Math.abs(br[1].start - main[4].start) < 1e-9, JSON.stringify(t.words));
 });
 
-test("with nothing placing the song yet, only lines the video's length can put here are tried", () => {
-  // This Is America: a line from the middle matched the choir intro 50 s off, in a video as long as
-  // the song, and every other line showed 50 s early with it. (Made-up lines.)
+test("with nothing placing the song yet, a line far from where the video's length puts it must be clear", () => {
+  // This Is America: a faint line from the middle matched the choir intro 50 s off, in a video as
+  // long as the song, and every other line showed 50 s early with it. (Made-up lines.)
   const song = [
     { start: 5, end: 9, text: 'Hold my hand and sing with me' },
     { start: 9, end: 13, text: 'My river and my roads, my sunshine' },
     { start: 60, end: 64, text: 'We ride along the silver shore' },
     { start: 64, end: 68, text: 'Under lanterns burning low' },
   ];
-  const sung = [{ start: 10, end: 14, text: song[2].text }]; // its words, in an intro at 10 s
+  const sung = [{ start: 10, end: 14, text: song[2].text }]; // its words, faintly, in an intro at 10 s
+  const range = { from: -15, to: 16 };
   const without = new LiveTiming(song);
-  feed(without, sung, 0, 0, 25);
+  feed(without, sung, 0, 0, 25, { weak: () => true });
   without.run();
   assert.ok(Math.abs(without.timed.get(2)?.start - 10) < 0.5, 'without the range it is timed 50 s off');
   const live = new LiveTiming(song);
-  feed(live, sung, 0, 0, 25);
-  live.run({ range: { from: -15, to: 16 } });
+  feed(live, sung, 0, 0, 25, { weak: () => true });
+  live.run({ range });
   assert.equal(live.timed.has(2), false);
-  assert.deepEqual(live.lastRun.picked, [0, 1]);
-  // a hint from elsewhere (auto-sync) still picks by itself
-  live.run({ hintD: -50, range: { from: -15, to: 16 } });
+  assert.equal(live.tried.get(2)?.reason, 'outside');
+  // a hint from elsewhere (auto-sync) still lets it be timed
+  live.run({ hintD: -50, range });
   assert.ok(Math.abs(live.timed.get(2)?.start - 10) < 0.5);
+  // 四月物語: a video as long as the song, sung 41.6 s later: a clearly heard line is timed at once
+  const clear = new LiveTiming(song);
+  feed(clear, [{ start: 2, end: 6, text: song[0].text }], 40, 0, 50);
+  clear.run({ range });
+  assert.ok(Math.abs(clear.timed.get(0)?.start - 42) < 0.5, String(clear.timed.get(0)?.start));
 });
 
 test('a line timed before a line the song has already sung is rejected, however clearly heard', () => {

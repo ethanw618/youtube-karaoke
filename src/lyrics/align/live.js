@@ -218,9 +218,9 @@ export class LiveTiming {
   /**
    * Aligns the newest window. @param {{ hintD?: number|null, range?: { from: number, to: number }|null }} [opts]
    *   hintD: a shift from elsewhere (auto-sync), used until lines have been timed here; range: the
-   *   shifts at which the video can hold the song (its length against the song's), used while
-   *   there's neither (This Is America: a line from the middle, tried against the choir intro with
-   *   every line, was timed 50 s off and moved every line with it)
+   *   shifts at which the video can hold the song (its length against the song's): while there's
+   *   neither, a line timed outside it must be clearly heard (This Is America: a faint line from the
+   *   middle, matched to the choir intro, was timed 50 s off and moved every line with it)
    * @returns {number[]} indexes of the lines whose timing this run set or changed
    */
   run({ hintD = null, range = null } = {}) {
@@ -249,10 +249,8 @@ export class LiveTiming {
 
     // the lines to try: near where they're expected, else where the video can hold them, else all
     const pick = [];
-    const free = d === null ? range : null; // nothing places the song yet: only where the video can
     this.lines.forEach((l, i) => {
-      if (d !== null ? l.end + d >= winFrom - near && l.start + d <= winTo + near
-        : !free || (l.end + free.to >= winFrom && l.start + free.from <= winTo)) pick.push(i);
+      if (d === null || (l.end + d >= winFrom - near && l.start + d <= winTo + near)) pick.push(i);
     });
     const tokens = [], gaps = new Set(), lineTok = new Map(), unitTok = new Map();
     for (const i of pick) {
@@ -321,7 +319,13 @@ export class LiveTiming {
         this.#accept(i - 1, prev.timing, this.lines[i - 1], done);
         this.farLines.clear();
       }
-      if (free && (dLine < free.from || dLine > free.to)) { reject('outside'); continue; }
+      // nothing places the song yet: away from where the video's length puts it, only a clearly
+      // heard line counts (四月物語's video is as long as the song but sung 41.6 s later: its
+      // first line, clear, was timed only once loudness locked, 5.6 s after it began)
+      if (d === null && range && (dLine < range.from || dLine > range.to) && mean < STRONG_LINE_LOGP) {
+        reject('outside');
+        continue;
+      }
       // the same text elsewhere in the song: only a known shift tells which one this is
       if (d === null && this.norm[i] && this.norm.filter((x) => x === this.norm[i]).length > 1) { reject('repeat'); continue; }
       this.#accept(i, timing, line, done);
