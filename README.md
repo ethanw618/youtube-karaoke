@@ -58,10 +58,13 @@ away from the speakers to avoid howling.
 
 People in the room can add songs from their phones, with nothing going through the internet:
 
-1. On the karaoke computer, in this folder, run `npm run party`. It starts a small server for
-   phones on your Wi-Fi and prints a QR code. Node 18 or newer, no install needed.
-2. In the Karaoke panel, turn on **Phones can add songs (QR code)**. The panel shows the same QR
-   code, and **Show QR on the video** puts it big on the screen for the room.
+1. Once: set it up. In this folder, open `party` and double-click **Install phone queue.command**
+   (macOS), or run `npm run party:install` (macOS, Linux, Windows). It needs Node 18 or newer, and
+   lets Chrome start the phone queue's small server on this computer. Run it again if you move
+   this folder or Node.
+2. In the Karaoke panel, press **📱 Start phone queue**. The panel shows a QR code, and **Show QR
+   on the video** puts it big on the screen for the room. **Stop phone queue** (or closing Chrome)
+   stops it. (`npm run party` runs the same server in a terminal instead.)
 3. On a phone on the same Wi-Fi, scan it and type a name. Then search for a song and tap **Add**,
    or paste a YouTube link (in the YouTube app: Share → Copy link). The song goes into the queue
    within a couple of seconds.
@@ -70,7 +73,8 @@ People in the room can add songs from their phones, with nothing going through t
   karaoke screen itself count as one more singer, and you can still reorder anything in the panel.
 - Phones have the karaoke screen's controls too: pause or play, skip to the next song, ⏭ play a
   song next, ↑ ↓ reorder, ✕ remove, and Random order. Anyone with the room's QR code can use them.
-- The QR code holds the room's secret, new each time the server starts. Without it a phone can't
+- The QR code holds the room's secret. It stays the same for 12 hours, so phones stay in when
+  the server restarts (`npm run party -- --new-room` starts a new one). Without it a phone can't
   see or add anything, and only this computer's karaoke tab can collect the requests.
 - The server sends phones' searches to YouTube (reading its results page, no API key) and looks
   up pasted videos' titles with YouTube's oEmbed. Phones load the results' thumbnails from YouTube.

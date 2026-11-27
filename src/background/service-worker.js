@@ -11,6 +11,51 @@ import { applyAutoOffset, applyManualOffset } from '../shared/offset-rules.js';
 import { isVideoId } from '../shared/queue.js';
 import { PARTY_PORT } from '../shared/party.js';
 
+// The phone queue's server, run by Chrome while this port is open (native messaging host
+// party/native-host.mjs; an open port also keeps this service worker running).
+const PARTY_HOST_NAME = 'com.youtube_karaoke.party';
+let partyHost = { port: null, state: 'off', error: null };
+const partyHostState = () => ({ state: partyHost.state, error: partyHost.error });
+
+function partyHostStart() {
+  if (partyHost.port) return;
+  let port;
+  try {
+    port = chrome.runtime.connectNative(PARTY_HOST_NAME);
+  } catch (err) {
+    partyHost = { port: null, state: 'missing', error: String(err?.message || err) };
+    return;
+  }
+  partyHost = { port, state: 'starting', error: null };
+  port.onMessage.addListener((m) => {
+    if (partyHost.port !== port) return;
+    if (m?.type === 'started') partyHost.state = 'running';
+    else if (m?.type === 'failed') {
+      partyHost.state = m.code === 'EADDRINUSE' ? 'elsewhere' : 'failed';
+      partyHost.error = typeof m.reason === 'string' ? m.reason.slice(0, 200) : null;
+    }
+  });
+  port.onDisconnect.addListener(() => {
+    if (partyHost.port !== port) return;
+    const err = chrome.runtime.lastError?.message || '';
+    // not set up (or set up for another copy of the extension): the host's manifest isn't there or
+    // doesn't name this extension
+    const missing = /not found|forbidden|not allowed|no such/i.test(err);
+    const state = missing ? 'missing' : ['elsewhere', 'failed'].includes(partyHost.state) ? partyHost.state
+      : partyHost.state === 'starting' ? 'failed' : 'off';
+    partyHost = { port: null, state, error: err || partyHost.error };
+  });
+}
+
+function partyHostStop() {
+  const port = partyHost.port;
+  partyHost = { port: null, state: 'off', error: null };
+  if (port) {
+    try { port.postMessage({ type: 'stop' }); } catch { /* gone */ }
+    port.disconnect();
+  }
+}
+
 // LRCLIB answers, kept for a while in session storage (memory; gone when the browser closes): the
 // queued songs' lyrics are looked up ahead (LYRICS_WARM), so a song's own lookup when it starts is
 // instant. Only song titles go to LRCLIB, as always.
@@ -289,6 +334,11 @@ const HANDLERS = {
   [M.PRE_STATUS](msg) { return toOffscreen({ ...msg, type: M.OFFSCREEN_PRE, op: 'status' }); },
   [M.PRE_PREFILL](msg) { return toOffscreen({ ...msg, type: M.OFFSCREEN_PRE, op: 'prefill' }); },
 
+  [M.PARTY_HOST]({ on }) {
+    if (on) partyHostStart(); else partyHostStop();
+    return partyHostState();
+  },
+
   async [M.PARTY_SYNC]({ queue, now, shuffle, paused }) {
     try {
       const r = await fetch(`http://127.0.0.1:${PARTY_PORT}/host/sync`, {
@@ -297,11 +347,11 @@ const HANDLERS = {
         body: JSON.stringify({ queue, now, shuffle: shuffle === true, paused: paused === true }),
         signal: AbortSignal.timeout(2500),
       });
-      if (!r.ok) return { ok: false };
+      if (!r.ok) return { ok: false, host: partyHostState() };
       const j = await r.json();
-      return { ok: true, joinUrl: typeof j.joinUrl === 'string' ? j.joinUrl : null, ops: Array.isArray(j.ops) ? j.ops : [] };
+      return { ok: true, joinUrl: typeof j.joinUrl === 'string' ? j.joinUrl : null, ops: Array.isArray(j.ops) ? j.ops : [], host: partyHostState() };
     } catch {
-      return { ok: false }; // not running
+      return { ok: false, host: partyHostState() }; // not running
     }
   },
 

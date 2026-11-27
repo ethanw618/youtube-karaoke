@@ -55,7 +55,11 @@ export const QUEUE_PLAY = 'queue:play'; // { videoId, full? } → true if starte
 // phones' requests in → { ok: true, joinUrl, ops } or { ok: false } when it isn't running
 // a queued song's lyrics looked up ahead, into the service worker's cache → true if done
 export const LYRICS_WARM = 'lyrics:warm'; // { videoId, title }
-export const PARTY_SYNC = 'party:sync'; // { queue, now, shuffle, paused }
+export const PARTY_SYNC = 'party:sync'; // { queue, now, shuffle, paused } (→ also host: PARTY_HOST's state)
+// the phone queue's server, started by Chrome (native messaging: party/install.mjs sets it up once)
+//   { on } → { state: 'off'|'starting'|'running'|'elsewhere'|'missing'|'failed', error }
+//   elsewhere: one is already running (from a terminal); missing: not set up yet
+export const PARTY_HOST = 'party:host';
 
 // service worker → content script: is a (live) content script in this tab?
 export const PING = 'kk:ping'; // {} → true

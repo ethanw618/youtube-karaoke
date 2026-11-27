@@ -108,7 +108,7 @@ const st = {
   prefetch: null, // { id, title, res }: the next song's lyrics, looked up while this one plays
   advancing: false,
   nowSong: null, // the song last started from the queue ({ id, title, singer? }): who's singing
-  party: { running: false, joinUrl: null, shown: false, busy: false }, // the phone queue
+  party: { running: false, joinUrl: null, shown: false, busy: false, host: null, hostAt: 0 }, // the phone queue
 };
 
 const MISMATCH_SEC = 30; // s of singing heard with nothing placed before transcription is offered
@@ -153,7 +153,16 @@ const PARTY_EVERY_MS = 2000;
 chrome.storage.local.get('nowSong').then(({ nowSong }) => { if (nowSong?.id) st.nowSong = nowSong; }).catch(() => {});
 setInterval(partyTick, PARTY_EVERY_MS);
 
-/** With "Phones can add songs" on: the queue out to the phones, their requests in. */
+// Chrome's copy of the server (PARTY_HOST): started with the button, and again if it stopped (the
+// service worker restarted) or wasn't set up yet (it is once party/install.mjs has run)
+const PARTY_RESTART_MS = { off: 5000, missing: 10000 };
+async function partyHost(on) {
+  st.party.host = await send({ type: M.PARTY_HOST, on }) ?? st.party.host;
+  st.party.hostAt = Date.now();
+  refreshParty();
+}
+
+/** With the phone queue on: the queue out to the phones, their requests in. */
 async function partyTick() {
   if (!st.panel || !st.params.party || st.party.busy) return;
   st.party.busy = true;
@@ -164,6 +173,9 @@ async function partyTick() {
     const r = await send({ type: M.PARTY_SYNC, queue: st.queue, now, shuffle: !!st.params.shuffle, paused });
     st.party.running = !!r?.ok;
     st.party.joinUrl = r?.ok ? r.joinUrl : null;
+    if (r?.host) st.party.host = r.host;
+    const wait = PARTY_RESTART_MS[st.party.host?.state ?? 'off'];
+    if (!r?.ok && wait && Date.now() - (st.party.hostAt || 0) > wait) partyHost(true);
     if (r?.ok && r.ops.length) {
       await editQueue((q) => applyPartyOps(q, r.ops).queue);
       for (const c of partyControls(r.ops)) partyControl(c);
@@ -188,7 +200,7 @@ function setParams(p) {
   const duets = st.params.duets, shuffle = st.params.shuffle;
   st.params = { ...st.params, ...p };
   send({ type: M.PARAMS_SET, params: p });
-  if ('party' in p) { refreshParty(); partyTick(); }
+  if ('party' in p) { partyHost(!!p.party).then(() => partyTick()); }
   if (p.shuffle && !shuffle) editQueue((q) => pickRandomNext(q)); // random order on: a random song next
   // duet singers turned on or off: the same lines, coloured and labelled by singer or not
   // (who sings is still worked out when off: it times the bracketed parts sung over a line)
@@ -200,7 +212,7 @@ function setParams(p) {
 function refreshParty() {
   const on = !!st.params.party;
   if (!on || !st.party.running) st.party.shown = false;
-  st.panel?.setParty({ on, running: st.party.running, joinUrl: st.party.joinUrl, shown: st.party.shown });
+  st.panel?.setParty({ on, running: st.party.running, joinUrl: st.party.joinUrl, shown: st.party.shown, host: st.party.host });
   st.overlay?.setPartyQr(st.party.shown ? st.party.joinUrl : null);
 }
 

@@ -10,7 +10,8 @@
     "storage",
     "unlimitedStorage",
     "webNavigation",
-    "scripting"
+    "scripting",
+    "nativeMessaging"
   ],
   "host_permissions": [
     "https://www.youtube.com/*",

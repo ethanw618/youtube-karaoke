@@ -28,7 +28,7 @@ export class Panel {
           <div class="kk-queue-note"></div>
         </div>
         <div class="kk-party">
-          <label class="kk-row" title="People in the room scan a QR code with their phone and add songs. Needs the phone queue running on this computer: npm run party"><input type="checkbox" data-param="party"> Phones can add songs (QR code)</label>
+          <button type="button" class="kk-party-toggle" title="People in the room scan a QR code with their phone to add songs and use the controls">📱 Start phone queue</button>
           <div class="kk-party-body" hidden>
             <div class="kk-party-status"></div>
             <div class="kk-party-qr"></div>
@@ -121,6 +121,8 @@ export class Panel {
     this.#q('.kk-no-transcription').addEventListener('click', () => this.h.onDismissMismatch?.());
     this.#q('.kk-next').addEventListener('click', () => this.h.onNext?.());
     this.#q('.kk-party-show').addEventListener('click', () => this.h.onPartyShow?.());
+    this.partyOn = false;
+    this.#q('.kk-party-toggle').addEventListener('click', () => this.h.onParams({ party: !this.partyOn }));
     this.#q('.kk-queue-list').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-act]');
       const id = b?.closest('li')?.dataset.id;
@@ -271,16 +273,26 @@ export class Panel {
    * @param {Array<{ id: string, title: string }>} songs
    */
   /**
-   * The phone queue's state: off, on but its server not running, or running (its join link and
-   * QR code). @param {{ on: boolean, running: boolean, joinUrl: string|null, shown: boolean }} p
+   * The phone queue's state: off, starting, not set up yet, or running (its join link and QR code).
+   * @param {{ on: boolean, running: boolean, joinUrl: string|null, shown: boolean,
+   *   host?: { state: string, error?: string|null }|null }} p  host: Chrome's copy of the server
    */
-  setParty({ on, running, joinUrl, shown }) {
+  setParty({ on, running, joinUrl, shown, host = null }) {
+    this.partyOn = on;
+    const toggle = this.#q('.kk-party-toggle');
+    toggle.textContent = on ? '📱 Stop phone queue' : '📱 Start phone queue';
+    toggle.classList.toggle('kk-on', on);
     const body = this.#q('.kk-party-body');
     body.hidden = !on;
     if (!on) return;
+    const state = host?.state;
     this.#q('.kk-party-status').textContent = running
-      ? 'Scan with a phone on this Wi-Fi to add songs:'
-      : 'Start the phone queue on this computer: in the extension folder, run npm run party';
+      ? 'Scan with a phone on this Wi-Fi to add songs and use the controls:'
+      : state === 'missing'
+        ? `One-time setup first: in the extension's folder (the one loaded in chrome://extensions), open party and double-click "Install phone queue.command" (or run npm run party:install). It starts by itself once that's done. If the setup can't find the extension: npm run party:install -- --id ${globalThis.chrome?.runtime?.id ?? '<its ID>'}`
+        : state === 'failed'
+          ? `The phone queue didn't start${host.error ? `: ${host.error}` : ''}. Press Stop, then Start to try again.`
+          : 'Starting the phone queue…';
     const qr = this.#q('.kk-party-qr');
     if (qr.dataset.url !== (joinUrl || '')) {
       qr.dataset.url = joinUrl || '';

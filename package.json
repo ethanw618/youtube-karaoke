@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test \"test/**/*.test.js\"",
-    "party": "node party/server.mjs"
+    "party": "node party/server.mjs",
+    "party:install": "node party/install.mjs"
   }
 }

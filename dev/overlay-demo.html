@@ -81,7 +81,7 @@
     overlay.setSchedule(buildSchedule(lines));
     let offset = 0;
     const panel = new Panel(player, {
-      onParams: (p) => console.log('params', p),
+      onParams: (p) => { console.log('params', p); if ('party' in p) { party.on = p.party; showParty(); } },
       onOffset: (d) => { offset = d === 'reset' ? 0 : offset + d; panel.setOffset(offset); },
       onSearch: (q) => panel.showResults([{ id: 1, trackName: q, artistName: 'Demo', duration: 245 }]),
       onChoose: (id) => console.log('choose', id),
@@ -98,8 +98,10 @@
       onQueueTop: (id) => { queue = playNextSong(queue, { id }); panel.setQueue(queue, { ready: true }); },
       onPartyShow: () => { party.shown = !party.shown; showParty(); },
     });
-    // ?party: the phone queue on (?party=off: on, but its server not running); a phone's song in the queue
-    const party = { on: false, running: true, joinUrl: 'http://192.168.1.23:8790/?k=MadeUpDemoKey', shown: false };
+    // ?party: the phone queue on (?party=missing: not set up yet; ?party=starting); a phone's song in the queue
+    const partyMode = new URLSearchParams(location.search).get('party');
+    const party = { on: false, running: !['missing', 'starting'].includes(partyMode), joinUrl: 'http://192.168.1.23:8790/?k=MadeUpDemoKey',
+      shown: false, host: { state: partyMode === 'missing' ? 'missing' : partyMode === 'starting' ? 'starting' : 'running' } };
     const showParty = () => { panel.setParty(party); overlay.setPartyQr(party.shown ? party.joinUrl : null); };
     // ?queue: the song queue in the panel (made-up titles); the first song "ready"
     let queue = [];
@@ -113,7 +115,6 @@
     }
     if (new URLSearchParams(location.search).has('party')) {
       party.on = true;
-      party.running = new URLSearchParams(location.search).get('party') !== 'off';
       queue.splice(1, 0, { id: 'ddddddddddd', title: 'A Made-up Phone Pick', singer: 'Ann' });
       if (!player.querySelector('.kk-panel:not(.kk-collapsed)')) player.querySelector('.kk-toggle').click();
     }
