@@ -44,6 +44,16 @@
     .empty { color: var(--dim); font-size: 14px; }
     #conn { font-size: 13px; color: var(--dim); margin: 0 0 12px; }
     #conn.bad { color: var(--bad); }
+    .results { margin-top: 10px; }
+    .result { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+    .result:first-child { border-top: 0; }
+    .result img { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; flex: none; background: var(--line); }
+    .result .meta { flex: 1; min-width: 0; }
+    .result .title { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .result button { flex: none; padding: 8px 12px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
+    .result button.done { background: var(--line); color: var(--dim); }
+    .or { text-align: center; color: var(--dim); font-size: 13px; margin: 14px 0 10px; }
+    #shuffle { font-size: 13px; color: var(--dim); margin: -4px 0 8px; }
   </style>
 </head>
 <body>
@@ -56,6 +66,15 @@
         <input id="name" autocomplete="nickname" maxlength="30" placeholder="So everyone knows whose turn it is">
       </div>
       <div class="field">
+        <label for="q">Find a song</label>
+        <form class="row" id="search">
+          <input id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="Song or singer, e.g. song name karaoke">
+          <button type="submit">Search</button>
+        </form>
+        <div class="results" id="results"></div>
+      </div>
+      <p class="or">or paste a link</p>
+      <div class="field">
         <label for="link">YouTube link</label>
         <div class="row">
           <input id="link" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…">
@@ -63,7 +82,7 @@
         </div>
         <p class="hint">In the YouTube app: Share → Copy link, then paste it here.</p>
       </div>
-      <button type="button" class="primary" id="add">Add my song</button>
+      <button type="button" class="primary" id="add">Add this link</button>
       <p id="msg" role="status"></p>
     </div>
 
@@ -71,6 +90,7 @@
     <div class="card" id="now"><span class="empty">Nothing yet</span></div>
 
     <h2>Up next</h2>
+    <p id="shuffle" hidden>Random order is on: the next song is picked at random</p>
     <div class="card"><ol id="queue"></ol></div>
   </main>
   <script>
@@ -83,8 +103,9 @@
 
     function say(text, kind = '') { $('msg').textContent = text; $('msg').className = kind; }
 
-    async function api(path, body) {
-      const r = await fetch(`/api/${path}?k=${encodeURIComponent(K)}`, body
+    async function api(path, body, query = {}) {
+      const qs = new URLSearchParams({ k: K, ...query });
+      const r = await fetch(`/api/${path}?${qs}`, body
         ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
         : { cache: 'no-store' });
       const j = await r.json().catch(() => ({}));
@@ -122,6 +143,7 @@
     function render(st) {
       $('conn').textContent = st.connected ? 'Connected to the karaoke screen' : 'The karaoke screen isn\'t connected: songs wait here until it is';
       $('conn').className = st.connected ? '' : 'bad';
+      $('shuffle').hidden = !st.shuffle;
       const now = $('now');
       if (st.now) {
         const t = document.createElement('div');
@@ -177,18 +199,66 @@
     $('paste').addEventListener('click', async () => {
       try { $('link').value = await navigator.clipboard.readText(); } catch { say('Long-press the box and choose Paste', ''); $('link').focus(); }
     });
-    $('add').addEventListener('click', async () => {
+    // search: YouTube's results, through the karaoke computer
+    function resultItem(v) {
+      const row = document.createElement('div');
+      row.className = 'result';
+      const img = document.createElement('img');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.src = `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`;
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const t = document.createElement('div');
+      t.className = 'title';
+      t.textContent = v.title;
+      const w = document.createElement('div');
+      w.className = 'who';
+      w.textContent = [v.channel, v.length].filter(Boolean).join(' · ');
+      meta.append(t, w);
+      const b = document.createElement('button');
+      b.type = 'button';
+      const queued = last && [...last.queue, ...last.waiting].some((s) => s.id === v.id);
+      b.textContent = queued ? 'Queued' : 'Add';
+      if (queued) { b.className = 'done'; b.disabled = true; }
+      b.addEventListener('click', async () => {
+        if (await addSong({ link: v.id, title: v.title })) { b.textContent = 'Added'; b.className = 'done'; b.disabled = true; }
+      });
+      row.append(img, meta, b);
+      return row;
+    }
+    $('search').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = $('q').value.trim();
+      if (!q) return;
+      $('q').blur(); // the phone's keyboard out of the way of the results
+      const out = $('results');
+      out.replaceChildren(Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Searching…' }));
+      try {
+        const { results } = await api(`search`, null, { q });
+        out.replaceChildren(...(results.length ? results.map(resultItem)
+          : [Object.assign(document.createElement('p'), { className: 'hint', textContent: 'Nothing found: try other words, or paste a link' })]));
+      } catch (err) {
+        out.replaceChildren(Object.assign(document.createElement('p'), { className: 'hint', textContent: err.message }));
+      }
+    });
+
+    async function addSong(body) {
       const singer = myName();
-      if (!singer) { say('Type your name first', 'bad'); $('name').focus(); return; }
+      if (!singer) { say('Type your name first', 'bad'); $('name').focus(); return false; }
       try { localStorage.setItem(NAME_KEY, singer); } catch {}
-      $('add').disabled = true;
       say('Adding…');
       try {
-        const r = await api('request', { op: 'add', link: $('link').value, singer });
+        const r = await api('request', { op: 'add', singer, ...body });
         say(`Added${r.title ? `: ${r.title}` : ''}`, 'good');
-        $('link').value = '';
         refresh();
-      } catch (err) { say(err.message, 'bad'); }
+        return true;
+      } catch (err) { say(err.message, 'bad'); return false; }
+    }
+
+    $('add').addEventListener('click', async () => {
+      $('add').disabled = true;
+      if (await addSong({ link: $('link').value })) $('link').value = '';
       $('add').disabled = false;
     });
 

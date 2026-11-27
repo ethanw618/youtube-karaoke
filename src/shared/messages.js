@@ -46,7 +46,7 @@ export const AUTO_OFFSET_SET = 'offset:auto'; // { videoId, autoOffset, by: 'ai'
 export const QUEUE_PLAY = 'queue:play'; // { videoId, full? } → true if started
 // the phone queue (party/server.mjs on this computer): the queue and song on screen out, the
 // phones' requests in → { ok: true, joinUrl, ops } or { ok: false } when it isn't running
-export const PARTY_SYNC = 'party:sync'; // { queue, now }
+export const PARTY_SYNC = 'party:sync'; // { queue, now, shuffle }
 
 // service worker → content script: is a (live) content script in this tab?
 export const PING = 'kk:ping'; // {} → true
@@ -55,4 +55,4 @@ export const PING = 'kk:ping'; // {} → true
 export const MIC_RETRY = 'offscreen:mic-retry'; // {}
 
 /** @typedef {{ strength: number, micOn: boolean, micGain: number, reverb: number, engine: 'ai'|'classic', autoSync: boolean }} Params */
-export const DEFAULT_PARAMS = { strength: 1, micOn: true, micGain: 1, reverb: 0.85, engine: 'ai', autoSync: true, aiTiming: true, duets: false, party: false };
+export const DEFAULT_PARAMS = { strength: 1, micOn: true, micGain: 1, reverb: 0.85, engine: 'ai', autoSync: true, aiTiming: true, duets: false, party: false, shuffle: false };

@@ -3,7 +3,8 @@
 // (`npm run party`). Phones on the same Wi-Fi scan its QR code, type their name and paste a YouTube
 // link; the karaoke tab (with "Phones can add songs" on in its panel) picks the requests up from
 // here every 2 s and puts the songs in its queue, taking turns between singers. Nothing goes to any
-// other server, except YouTube's own oEmbed to look up a pasted video's title.
+// other server, except YouTube: its search (party/youtube-search.mjs) and oEmbed (a pasted video's
+// title).
 //
 // Phones need the room's secret (the k= in the QR code's link). Only this computer's karaoke tab
 // can collect the requests: /host/ answers loopback connections only, with the extension's header,
@@ -19,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { PARTY_PORT, parseVideoLink } from '../src/shared/party.js';
 import { cleanSinger, isVideoId, normalizeQueue } from '../src/shared/queue.js';
 import { qrEncode } from '../src/shared/qr.js';
+import { searchYouTube } from './youtube-search.mjs';
 
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : null; };
 const PORT = Number(arg('port')) || PARTY_PORT;
@@ -47,6 +49,7 @@ const state = {
   inbox: [], // requests from phones, not yet collected by the karaoke tab
   queue: [], // the queue as the karaoke tab last said (it decides)
   now: null, // the song on screen: { id, title, singer? }
+  shuffle: false, // the karaoke tab plays the queue in random order
   hostSeen: 0,
 };
 const hits = new Map(); // ip → times of recent requests
@@ -100,6 +103,7 @@ function phoneState() {
     queue: state.queue,
     now: state.now,
     connected: Date.now() - state.hostSeen < HOST_SEEN_MS,
+    shuffle: state.shuffle,
     waiting: state.inbox.filter((o) => o.op === 'add').map(({ id, title, singer }) => ({ id, title, singer })),
   };
 }
@@ -118,7 +122,8 @@ async function onPhoneRequest(req, res, ip) {
       return send(res, 409, { error: 'That song is already in the queue' });
     }
     if (state.inbox.length >= MAX_INBOX) return send(res, 503, { error: 'The queue is busy: try again soon' });
-    const title = await videoTitle(id);
+    // the title from the phone's search results, else looked up
+    const title = (typeof body.title === 'string' && body.title.trim().slice(0, 200)) || await videoTitle(id);
     state.inbox.push({ op, id, title, singer, at: Date.now() });
     return send(res, 200, { ok: true, id, title });
   }
@@ -141,6 +146,7 @@ async function onHostSync(req, res) {
     ? { id: body.now.id, title: typeof body.now.title === 'string' ? body.now.title.slice(0, 200) : '', singer: cleanSinger(body.now.singer) || undefined }
     : null;
   state.now = now;
+  state.shuffle = body.shuffle === true;
   state.hostSeen = Date.now();
   const ops = state.inbox.splice(0);
   return send(res, 200, { ok: true, joinUrl: JOIN_URL, ops });
@@ -171,6 +177,11 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname.startsWith('/api/')) {
       if (!secretOk(u)) return send(res, 403, { error: 'Scan the QR code on the karaoke screen again' });
       if (u.pathname === '/api/state' && req.method === 'GET') return send(res, 200, phoneState());
+      if (u.pathname === '/api/search' && req.method === 'GET') {
+        if (limited(ip)) return send(res, 429, { error: 'Too many requests: wait a minute' });
+        if (process.argv.includes('--no-titles')) return send(res, 200, { results: [] }); // tests: no network
+        return send(res, 200, { results: await searchYouTube(u.searchParams.get('q')) });
+      }
       if (u.pathname === '/api/request' && req.method === 'POST') return await onPhoneRequest(req, res, ip);
     }
     return send(res, 404, 'Not found', 'text/plain');

@@ -27,7 +27,7 @@ import { QueueButton } from './queue-button.js';
 import { QueueThumbs } from './queue-thumbs.js';
 import { applyPartyOps } from '../shared/party.js';
 import { loadQueue, editQueue, onQueueChange } from './queue-store.js';
-import { addSong, removeSong, moveSong, isQueued, wantStandby } from '../shared/queue.js';
+import { addSong, removeSong, moveSong, isQueued, wantStandby, playNextSong, pickRandomNext } from '../shared/queue.js';
 
 const pitch = new PitchFrames(); // pitch of the separated vocals (video time), for duets
 const prints = new PrintWindows(); // and their voice prints (video time), for duets
@@ -132,6 +132,9 @@ const queueButton = new QueueButton({
   onToggle(song, queued) {
     editQueue((q) => (queued ? removeSong(q, song.id) : addSong(q, { id: song.id, title: getVideoTitle() })));
   },
+  onPlayNext(song) {
+    editQueue((q) => playNextSong(q, { id: song.id, title: getVideoTitle() }));
+  },
 });
 // and a "+" on each sidebar video, the most visible place to pick the next song
 const queueThumbs = new QueueThumbs({
@@ -156,7 +159,7 @@ async function partyTick() {
   try {
     const id = st.videoId;
     const now = id ? { id, title: getVideoTitle(), singer: st.nowSong?.id === id ? st.nowSong.singer : undefined } : null;
-    const r = await send({ type: M.PARTY_SYNC, queue: st.queue, now });
+    const r = await send({ type: M.PARTY_SYNC, queue: st.queue, now, shuffle: !!st.params.shuffle });
     st.party.running = !!r?.ok;
     st.party.joinUrl = r?.ok ? r.joinUrl : null;
     if (r?.ok && r.ops.length) await editQueue((q) => applyPartyOps(q, r.ops).queue);
@@ -182,7 +185,7 @@ function onQueue(queue) {
 
 function updateQueueButton() {
   const id = isWatchUrl(location.href) ? getVideoId(location.href) : null;
-  queueButton.update({ videoId: id, queued: !!id && isQueued(st.queue, id) });
+  queueButton.update({ videoId: id, queued: !!id && isQueued(st.queue, id), first: !!id && st.queue[0]?.id === id });
 }
 
 function refreshQueue() {
@@ -251,7 +254,8 @@ async function playNext({ ended = false } = {}) {
   chrome.storage.local.set({ nowSong: song }).catch(() => {});
   try {
     st.queue = removeSong(st.queue, song.id);
-    editQueue((q) => removeSong(q, song.id));
+    // random order: the song after this one picked now (so it can be got ready while this plays)
+    editQueue((q) => (st.params.shuffle ? pickRandomNext(removeSong(q, song.id)) : removeSong(q, song.id)));
     cancelHandover();
     const sb = st.standby;
     if (sb?.id === song.id && st.lookahead && !sb.error) {
@@ -889,10 +893,11 @@ function mount() {
   st.overlay.setBand(st.band);
   st.panel = new Panel(player, {
     onParams(p) {
-      const duets = st.params.duets;
+      const duets = st.params.duets, shuffle = st.params.shuffle;
       st.params = { ...st.params, ...p };
       send({ type: M.PARAMS_SET, params: p });
       if ('party' in p) { refreshParty(); partyTick(); }
+      if (p.shuffle && !shuffle) editQueue((q) => pickRandomNext(q)); // random order on: a random song next
       // duet singers turned on or off: the same lines, coloured and labelled by singer or not
       // (who sings is still worked out when off: it times the bracketed parts sung over a line)
       if ('duets' in p && !!p.duets !== !!duets && st.lines.length && !st.transcribed) {
@@ -977,6 +982,9 @@ function mount() {
     },
     onQueueRemove(id) {
       editQueue((q) => removeSong(q, id));
+    },
+    onQueueTop(id) {
+      editQueue((q) => playNextSong(q, { id }));
     },
     onPartyShow() {
       st.party.shown = !st.party.shown;

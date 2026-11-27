@@ -245,12 +245,12 @@ const HANDLERS = {
     return { lrc: track.syncedLyrics, lyricsfile: track.lyricsfile || null, track: brief(track) };
   },
 
-  async [M.PARTY_SYNC]({ queue, now }) {
+  async [M.PARTY_SYNC]({ queue, now, shuffle }) {
     try {
       const r = await fetch(`http://127.0.0.1:${PARTY_PORT}/host/sync`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Karaoke-Host': '1' },
-        body: JSON.stringify({ queue, now }),
+        body: JSON.stringify({ queue, now, shuffle: shuffle === true }),
         signal: AbortSignal.timeout(2500),
       });
       if (!r.ok) return { ok: false };

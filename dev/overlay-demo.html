@@ -20,7 +20,7 @@
     import { Overlay } from '../src/content/overlay.js';
     import { singerMarks } from '../src/lyrics/singers.js';
     import { Panel } from '../src/content/panel.js';
-    import { moveSong, removeSong } from '../src/shared/queue.js';
+    import { moveSong, removeSong, playNextSong } from '../src/shared/queue.js';
     import { parseLyricsfile, linesFromLyricsfile } from '../src/lyrics/lyricsfile.js';
 
     const LRC = `[ar:Demo]
@@ -95,6 +95,7 @@
       onNext: () => { queue = queue.slice(1); panel.setQueue(queue, { ready: false }); },
       onQueueMove: (id, d) => { queue = moveSong(queue, id, d); panel.setQueue(queue, { ready: true }); },
       onQueueRemove: (id) => { queue = removeSong(queue, id); panel.setQueue(queue, { ready: true }); },
+      onQueueTop: (id) => { queue = playNextSong(queue, { id }); panel.setQueue(queue, { ready: true }); },
       onPartyShow: () => { party.shown = !party.shown; showParty(); },
     });
     // ?party: the phone queue on (?party=off: on, but its server not running); a phone's song in the queue

@@ -44,6 +44,23 @@ export function addSong(queue, song) {
 
 export const removeSong = (queue, id) => queue.filter((s) => s.id !== id);
 
+/** Plays a song next: to the front of the queue (added there if it isn't queued). */
+export function playNextSong(queue, song) {
+  if (!song || !isVideoId(song.id)) return queue;
+  const i = queue.findIndex((s) => s.id === song.id);
+  if (i === 0) return queue;
+  if (i > 0) return [queue[i], ...queue.slice(0, i), ...queue.slice(i + 1)];
+  if (queue.length >= MAX_QUEUE) return queue;
+  return [{ id: song.id, title: song.title || '' }, ...queue];
+}
+
+/** Random order: a song picked at random to play next (to the front). @param {() => number} [random] */
+export function pickRandomNext(queue, random = Math.random) {
+  if (queue.length < 2) return queue;
+  const i = Math.min(queue.length - 1, Math.floor(random() * queue.length));
+  return i === 0 ? queue : playNextSong(queue, queue[i]);
+}
+
 /** Moves a song up (delta −1) or down (+1) the queue; out of range leaves it where it is. */
 export function moveSong(queue, id, delta) {
   const i = queue.findIndex((s) => s.id === id);

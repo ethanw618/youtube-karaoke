@@ -23,6 +23,7 @@ export class Panel {
         <div class="kk-queue">
           <div class="kk-row kk-queue-head"><span>Up next</span>
             <button type="button" class="kk-next" title="Skip to the next song in the queue">Next song ▶</button></div>
+          <label class="kk-row kk-shuffle" title="When a song ends, the next one is picked at random from the queue"><input type="checkbox" data-param="shuffle"> Random order</label>
           <ol class="kk-queue-list"></ol>
           <div class="kk-queue-note"></div>
         </div>
@@ -125,6 +126,7 @@ export class Panel {
       const id = b?.closest('li')?.dataset.id;
       if (!id) return;
       if (b.dataset.act === 'remove') this.h.onQueueRemove?.(id);
+      else if (b.dataset.act === 'top') this.h.onQueueTop?.(id);
       else this.h.onQueueMove?.(id, b.dataset.act === 'up' ? -1 : 1);
     });
     this.#q('.kk-search').addEventListener('submit', (e) => {
@@ -320,7 +322,7 @@ export class Panel {
       }
       const row = document.createElement('div');
       row.className = 'kk-queue-row';
-      row.append(name, btn('up', '↑', 'Move up', i === 0), btn('down', '↓', 'Move down', i === songs.length - 1),
+      row.append(name, btn('top', '⏭', 'Play next', i === 0), btn('up', '↑', 'Move up', i === 0), btn('down', '↓', 'Move down', i === songs.length - 1),
         btn('remove', '✕', 'Remove from the queue', false));
       li.append(row);
       return li;

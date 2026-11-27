@@ -112,3 +112,16 @@ test('companion server: phones ask, the karaoke tab collects; strangers are refu
     p.kill();
   }
 });
+
+test('YouTube search: the plain videos from a results page, no live streams', async () => {
+  const { searchResults } = await import('../party/youtube-search.mjs');
+  const vr = (id, title, length) => ({ videoRenderer: { videoId: id, title: { runs: [{ text: title }] }, ownerText: { runs: [{ text: 'A Channel' }] }, ...(length ? { lengthText: { simpleText: length } } : {}) } });
+  const data = { contents: { sections: [
+    { itemSectionRenderer: { contents: [vr('aaaaaaaaaaa', 'Made-up Song', '3:45'), { shortsLockupViewModel: { id: 'x' } }, vr('bbbbbbbbbbb', 'Made-up Live', null)] } },
+    { itemSectionRenderer: { contents: [vr('ccccccccccc', 'Another Made-up Song', '4:10'), vr('aaaaaaaaaaa', 'Made-up Song', '3:45')] } },
+  ] } };
+  assert.deepEqual(searchResults(data), [
+    { id: 'aaaaaaaaaaa', title: 'Made-up Song', channel: 'A Channel', length: '3:45' },
+    { id: 'ccccccccccc', title: 'Another Made-up Song', channel: 'A Channel', length: '4:10' },
+  ]);
+});

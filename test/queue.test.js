@@ -97,3 +97,16 @@ test('sidebar links: the video each plays (a music video links with its radio li
   assert.equal(sidebarVideoId('/shorts/abcdefghijk'), null);
   assert.equal(sidebarVideoId('/watch?v=short'), null);
 });
+
+test('play next: a song to the front, added there if it isn\'t queued', async () => {
+  const { playNextSong, pickRandomNext } = await import('../src/shared/queue.js');
+  const q = [{ id: 'aaaaaaaaaaa', title: 'A' }, { id: 'bbbbbbbbbbb', title: 'B' }, { id: 'ccccccccccc', title: 'C' }];
+  assert.deepEqual(playNextSong(q, { id: 'ccccccccccc' }).map((s) => s.title), ['C', 'A', 'B']);
+  assert.equal(playNextSong(q, { id: 'aaaaaaaaaaa' }), q);
+  assert.deepEqual(playNextSong(q, { id: 'ddddddddddd', title: 'D' }).map((s) => s.title), ['D', 'A', 'B', 'C']);
+  // random order: the song picked goes first, the rest keep their order
+  assert.deepEqual(pickRandomNext(q, () => 0.99).map((s) => s.title), ['C', 'A', 'B']);
+  assert.deepEqual(pickRandomNext(q, () => 0.4).map((s) => s.title), ['B', 'A', 'C']);
+  assert.equal(pickRandomNext(q, () => 0), q);
+  assert.equal(pickRandomNext(q.slice(0, 1), () => 0.9).length, 1);
+});

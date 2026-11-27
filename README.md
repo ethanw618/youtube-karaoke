@@ -32,13 +32,16 @@ away from the speakers to avoid howling.
 ## Song queue
 
 - Every YouTube video page has a **+ Karaoke queue** button under the title. It adds the video to
-  the queue, and clicking it again takes it out. It works in any YouTube tab, so you can pick the
+  the end of the queue, and clicking it again takes it out. **⏭ Play next** beside it puts the
+  video first instead. It works in any YouTube tab, so you can pick the
   next songs in another tab while you sing in the karaoke tab.
 - Each video in the sidebar has a **+ Karaoke queue** button in its thumbnail's corner. Click it
   to queue that video without leaving the page. Queued videos show **✓ In karaoke queue**, and
   clicking it takes them out. Playlists and mixes (a stack of thumbnails) have no button.
-- The Karaoke panel lists the queue under **Up next**. Use ↑ ↓ to reorder and ✕ to remove a song.
-  **Next song ▶** skips to the next song now.
+- The Karaoke panel lists the queue under **Up next**. Use ⏭ to play a song next, ↑ ↓ to reorder
+  and ✕ to remove a song. **Next song ▶** skips to the next song now.
+- **Random order** in the panel picks the next song at random from the queue each time a song
+  starts, so it can still be got ready while the current one plays.
 - When a song ends, the next one starts by itself. In AI mode it starts without the countdown:
   about 90 s before the end, the next song's invisible copy loads (muted, sitting through any ad)
   and its lyrics are looked up. In the current song's last seconds (as many as the AI looks
@@ -54,8 +57,9 @@ People in the room can add songs from their phones, with nothing going through t
    phones on your Wi-Fi and prints a QR code. Node 18 or newer, no install needed.
 2. In the Karaoke panel, turn on **Phones can add songs (QR code)**. The panel shows the same QR
    code, and **Show QR on the video** puts it big on the screen for the room.
-3. On a phone on the same Wi-Fi, scan it, type a name and paste a YouTube link (in the YouTube
-   app: Share → Copy link). The song goes into the queue within a couple of seconds.
+3. On a phone on the same Wi-Fi, scan it and type a name. Then search for a song and tap **Add**,
+   or paste a YouTube link (in the YouTube app: Share → Copy link). The song goes into the queue
+   within a couple of seconds.
 
 - Phones' songs take turns: everyone's first song before anyone's second. Songs queued on the
   karaoke screen itself count as one more singer, and you can still reorder anything in the panel.
@@ -63,8 +67,9 @@ People in the room can add songs from their phones, with nothing going through t
   or take them out.
 - The QR code holds the room's secret, new each time the server starts. Without it a phone can't
   see or add anything, and only this computer's karaoke tab can collect the requests.
-- The server looks up each pasted video's title with YouTube's oEmbed. Nothing else leaves your
-  network.
+- The server sends phones' searches to YouTube (reading its results page, no API key) and looks
+  up pasted videos' titles with YouTube's oEmbed. Phones load the results' thumbnails from YouTube.
+  Nothing else leaves your network.
 
 ## AI mode (default)
 
