@@ -144,3 +144,57 @@ test('word timing that cannot be real is dropped: the line sweeps evenly instead
   assert.equal(lines[1].words, null); // a 2.8 s line's words all within 0.1 s
   assert.equal(lines[2].words.length, 4); // plausible: kept
 });
+
+test('word timing faster than anyone sings is replaced by an even sweep', () => {
+  // This Is America: one word held 0.66 s, then four more within 0.3 s (made-up words)
+  const yaml = `lines:
+- text: Hey, hey, hey, come on now
+  start_ms: 7000
+  end_ms: 8020
+  words:
+  - text: 'Hey, '
+    start_ms: 7000
+  - text: 'hey, '
+    start_ms: 7660
+  - text: 'hey, '
+    start_ms: 7700
+  - text: 'come '
+    start_ms: 7770
+  - text: 'on '
+    start_ms: 7890
+  - text: 'now'
+    start_ms: 7930
+- text: Running down the river in the rain
+  start_ms: 9000
+  end_ms: 11000
+  words:
+  - text: 'Running '
+    start_ms: 9000
+  - text: 'down '
+    start_ms: 9400
+  - text: 'the '
+    start_ms: 9620
+  - text: 'river '
+    start_ms: 9680
+  - text: 'in '
+    start_ms: 10100
+  - text: 'the '
+    start_ms: 10250
+  - text: 'rain'
+    start_ms: 10400
+- text: 夜空下的光在
+  start_ms: 12000
+  end_ms: 14000
+  words:
+  - text: '夜空下的'
+    start_ms: 12000
+  - text: '光'
+    start_ms: 12100
+  - text: '在'
+    start_ms: 12800
+`;
+  const lines = linesFromLyricsfile(parseLyricsfile(yaml));
+  assert.equal(lines[0].words, null);
+  assert.equal(lines[1].words.length, 7); // one quick "the" (0.06 s) is fine
+  assert.equal(lines[2].words, null); // four characters within 0.1 s
+});
