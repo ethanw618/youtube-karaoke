@@ -904,7 +904,10 @@ function runAutoSync() {
     aiShift === null && st.live.timed.size < 2) st.mismatch = true;
   // (a guess on lyrics without breaks still gives the AI a place to start)
   st.loudGuess = r.state === 'locked' || r.state === 'tentative' ? r.offset : null;
-  r = syncEstimate(r, { aiOn, aiShift, aiHeardSec: aiOn ? st.live.heardSec : 0, aiTimed: aiOn ? st.live.timed.size : 0 });
+  r = syncEstimate(r, {
+    aiOn, aiShift, aiHeardSec: aiOn ? st.live.heardSec : 0, aiTimed: aiOn ? st.live.timed.size : 0,
+    aiLastShift: aiOn ? st.live.shifts.at(-1) ?? null : null,
+  });
   // a saved shift loudness found gives way once the AI times a line: that line's shift is used
   if (st.autoFromSave && aiOn && !savedOffsetHolds(st.savedAutoBy, st.live.timed.size)) {
     st.autoOffset = null;

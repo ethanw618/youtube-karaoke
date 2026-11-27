@@ -73,3 +73,13 @@ test("loudness's tentative guess doesn't move lyrics the AI has begun to time", 
   assert.deepEqual(syncEstimate(guess, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1 }), { state: 'listening', offset: null });
   assert.deepEqual(syncEstimate(guess, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 0 }), guess);
 });
+
+test("a loudness lock far from the AI's timed line doesn't move the lyrics", () => {
+  // made-up: the AI timed one line at −1.2, loudness locked 19 s away on an intro the lyrics leave out
+  const far = { state: 'locked', offset: -20.2 };
+  assert.deepEqual(syncEstimate(far, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1, aiLastShift: -1.2 }), { state: 'listening', offset: null });
+  // one that agrees with it still does, and so does any lock before the AI times a line
+  const near = { state: 'locked', offset: -0.7 };
+  assert.deepEqual(syncEstimate(near, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 1, aiLastShift: -1.2 }), near);
+  assert.deepEqual(syncEstimate(far, { aiOn: true, aiShift: null, aiHeardSec: 40, aiTimed: 0, aiLastShift: null }), far);
+});
