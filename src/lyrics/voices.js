@@ -117,8 +117,8 @@ const PRINT_OVER = 0.4;
 // Hz: a first guess, before the duet's own voices are known (men mostly sing below, women above)
 const GUESS_LOW = 180, GUESS_HIGH = 270;
 // …unless the line's voice print clearly sounds like a man's or a woman's, by this much along the
-// direction from men's prints to women's (gender-print.js, from dev/gender-prints.mjs: across 8
-// duets, each scored by a direction learned from the other 7, 170 of 189 solo lines on the right
+// direction from men's prints to women's (gender-print.js, from dev/gender-prints.mjs: across 11
+// duets, each scored by a direction learned from the other 10, 229 of 251 solo lines on the right
 // side of the middle; Bruno Mars singing at 240–415 Hz, −0.04 to −0.14)
 const GENDER_SURE = 0.05;
 const genderScore = (print) => {
@@ -132,7 +132,7 @@ const genderOf = (print) => {
 };
 // Once the two voices are known, the singer of each line is told by that score against this
 // duet's own two singers': their typical scores apart by this much, the line goes to the nearer.
-// (Across 8 duets, each scored by a direction learned from the other 7, the two singers' lines
+// (Across 11 duets, each scored by a direction learned from the other 10, the two singers' lines
 // separate almost perfectly within a song, though a woman's may score as low as 0: Rosé, Lady Gaga.)
 const GENDER_APART = 0.06;
 // A mix of both voices scores like the man's: a line as rough as a mix but scoring this far from
