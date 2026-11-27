@@ -46,6 +46,26 @@ away from the speakers to avoid howling.
   still shows the countdown.
 - The queue is kept in the extension's storage until you empty it.
 
+### Phones (QR code)
+
+People in the room can add songs from their phones, with nothing going through the internet:
+
+1. On the karaoke computer, in this folder, run `npm run party`. It starts a small server for
+   phones on your Wi-Fi and prints a QR code. Node 18 or newer, no install needed.
+2. In the Karaoke panel, turn on **Phones can add songs (QR code)**. The panel shows the same QR
+   code, and **Show QR on the video** puts it big on the screen for the room.
+3. On a phone on the same Wi-Fi, scan it, type a name and paste a YouTube link (in the YouTube
+   app: Share → Copy link). The song goes into the queue within a couple of seconds.
+
+- Phones' songs take turns: everyone's first song before anyone's second. Songs queued on the
+  karaoke screen itself count as one more singer, and you can still reorder anything in the panel.
+- On their phone, people see what's singing and what's next, and can move their own songs later
+  or take them out.
+- The QR code holds the room's secret, new each time the server starts. Without it a phone can't
+  see or add anything, and only this computer's karaoke tab can collect the requests.
+- The server looks up each pasted video's title with YouTube's oEmbed. Nothing else leaves your
+  network.
+
 ## AI mode (default)
 
 - Vocals are removed by an AI model (HT-Demucs, vocals) running on your Mac's graphics chip. The

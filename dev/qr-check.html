@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>QR check</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+    canvas { image-rendering: pixelated; border: 1px solid #ddd; margin: 4px; }
+    .ok { color: #0a7a2f; } .bad { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>QR check</h1>
+  <p>Dev-only: encodes sample texts with src/shared/qr.js and decodes them with the browser's
+    BarcodeDetector. Every row should say "ok".</p>
+  <ol id="out"></ol>
+  <div id="codes"></div>
+  <script type="module">
+    import { qrEncode } from '../src/shared/qr.js';
+    const SAMPLES = [
+      'hi',
+      'http://192.168.1.23:8790/?k=AbCdEfGhIjK',
+      'http://10.0.0.5:8790/?k=x9_Zq-12345678',
+      'https://www.youtube.com/watch?v=abcdefghijk&list=RDabcdefghijk&start_radio=1',
+      'made-up text '.repeat(12),
+      'karaoke 卡拉OK 歌',
+      'x'.repeat(300),
+    ];
+    const out = document.getElementById('out');
+    const det = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+    window.results = [];
+    for (const text of SAMPLES) {
+      const q = qrEncode(text);
+      const scale = 6, quiet = 4, n = (q.size + quiet * 2) * scale;
+      const c = document.createElement('canvas');
+      c.width = c.height = n;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, n, n); g.fillStyle = '#000';
+      for (let y = 0; y < q.size; y++) for (let x = 0; x < q.size; x++) if (q.modules[y][x]) g.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+      document.getElementById('codes').append(c);
+      const li = document.createElement('li');
+      let got = null;
+      if (det) { const r = await det.detect(c); got = r[0]?.rawValue ?? null; }
+      const ok = got === text;
+      li.className = ok ? 'ok' : 'bad';
+      li.textContent = `${ok ? 'ok' : det ? 'MISMATCH' : 'no BarcodeDetector'} · v${(q.size - 17) / 4} · ${text.slice(0, 50)}${ok ? '' : ` → ${got}`}`;
+      out.append(li);
+      window.results.push({ ok, ver: (q.size - 17) / 4, got: ok ? undefined : got });
+    }
+    window.done = true;
+  </script>
+</body>
+</html>

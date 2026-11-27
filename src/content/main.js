@@ -25,6 +25,7 @@ import { bracketRanges } from '../lyrics/backing.js';
 import { Standby } from './standby.js';
 import { QueueButton } from './queue-button.js';
 import { QueueThumbs } from './queue-thumbs.js';
+import { applyPartyOps } from '../shared/party.js';
 import { loadQueue, editQueue, onQueueChange } from './queue-store.js';
 import { addSong, removeSong, moveSong, isQueued, wantStandby } from '../shared/queue.js';
 
@@ -105,6 +106,8 @@ const st = {
   handover: null, // { id, copy }: on to the next song, its hidden copy waiting for its look-ahead
   prefetch: null, // { id, title, res }: the next song's lyrics, looked up while this one plays
   advancing: false,
+  nowSong: null, // the song last started from the queue ({ id, title, singer? }): who's singing
+  party: { running: false, joinUrl: null, shown: false, busy: false }, // the phone queue
 };
 
 const MISMATCH_SEC = 30; // s of singing heard with nothing placed before transcription is offered
@@ -138,6 +141,37 @@ const queueThumbs = new QueueThumbs({
 });
 loadQueue().then(onQueue);
 onQueueChange(onQueue);
+
+// ---------- the phone queue (party/server.mjs) ----------
+
+const PARTY_EVERY_MS = 2000;
+// the song on screen as last started from the queue, with who picked it (kept across a page load)
+chrome.storage.local.get('nowSong').then(({ nowSong }) => { if (nowSong?.id) st.nowSong = nowSong; }).catch(() => {});
+setInterval(partyTick, PARTY_EVERY_MS);
+
+/** With "Phones can add songs" on: the queue out to the phones, their requests in. */
+async function partyTick() {
+  if (!st.panel || !st.params.party || st.party.busy) return;
+  st.party.busy = true;
+  try {
+    const id = st.videoId;
+    const now = id ? { id, title: getVideoTitle(), singer: st.nowSong?.id === id ? st.nowSong.singer : undefined } : null;
+    const r = await send({ type: M.PARTY_SYNC, queue: st.queue, now });
+    st.party.running = !!r?.ok;
+    st.party.joinUrl = r?.ok ? r.joinUrl : null;
+    if (r?.ok && r.ops.length) await editQueue((q) => applyPartyOps(q, r.ops).queue);
+  } finally {
+    st.party.busy = false;
+    refreshParty();
+  }
+}
+
+function refreshParty() {
+  const on = !!st.params.party;
+  if (!on || !st.party.running) st.party.shown = false;
+  st.panel?.setParty({ on, running: st.party.running, joinUrl: st.party.joinUrl, shown: st.party.shown });
+  st.overlay?.setPartyQr(st.party.shown ? st.party.joinUrl : null);
+}
 
 function onQueue(queue) {
   st.queue = queue;
@@ -213,6 +247,8 @@ async function playNext({ ended = false } = {}) {
   if (st.advancing || !st.queue.length) return;
   const song = st.queue[0];
   st.advancing = true;
+  st.nowSong = song;
+  chrome.storage.local.set({ nowSong: song }).catch(() => {});
   try {
     st.queue = removeSong(st.queue, song.id);
     editQueue((q) => removeSong(q, song.id));
@@ -856,6 +892,7 @@ function mount() {
       const duets = st.params.duets;
       st.params = { ...st.params, ...p };
       send({ type: M.PARAMS_SET, params: p });
+      if ('party' in p) { refreshParty(); partyTick(); }
       // duet singers turned on or off: the same lines, coloured and labelled by singer or not
       // (who sings is still worked out when off: it times the bracketed parts sung over a line)
       if ('duets' in p && !!p.duets !== !!duets && st.lines.length && !st.transcribed) {
@@ -941,6 +978,10 @@ function mount() {
     onQueueRemove(id) {
       editQueue((q) => removeSong(q, id));
     },
+    onPartyShow() {
+      st.party.shown = !st.party.shown;
+      refreshParty();
+    },
     onAiTiming(enabled) {
       st.params = { ...st.params, aiTiming: enabled };
       sendAnalysisWanted();
@@ -954,6 +995,7 @@ function mount() {
   st.panel.setOffset(st.offset);
   refreshStatus();
   refreshQueue();
+  refreshParty();
   st.raf = requestAnimationFrame(tick);
   st.syncTimer = setInterval(runAutoSync, AUTOSYNC_EVERY_MS);
   st.voiceTimer = setInterval(updateVoices, VOICES_EVERY_MS);

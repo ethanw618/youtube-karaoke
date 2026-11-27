@@ -95,7 +95,11 @@
       onNext: () => { queue = queue.slice(1); panel.setQueue(queue, { ready: false }); },
       onQueueMove: (id, d) => { queue = moveSong(queue, id, d); panel.setQueue(queue, { ready: true }); },
       onQueueRemove: (id) => { queue = removeSong(queue, id); panel.setQueue(queue, { ready: true }); },
+      onPartyShow: () => { party.shown = !party.shown; showParty(); },
     });
+    // ?party: the phone queue on (?party=off: on, but its server not running); a phone's song in the queue
+    const party = { on: false, running: true, joinUrl: 'http://192.168.1.23:8790/?k=MadeUpDemoKey', shown: false };
+    const showParty = () => { panel.setParty(party); overlay.setPartyQr(party.shown ? party.joinUrl : null); };
     // ?queue: the song queue in the panel (made-up titles); the first song "ready"
     let queue = [];
     if (new URLSearchParams(location.search).has('queue')) {
@@ -106,6 +110,13 @@
       ];
       player.querySelector('.kk-toggle').click();
     }
+    if (new URLSearchParams(location.search).has('party')) {
+      party.on = true;
+      party.running = new URLSearchParams(location.search).get('party') !== 'off';
+      queue.splice(1, 0, { id: 'ddddddddddd', title: 'A Made-up Phone Pick', singer: 'Ann' });
+      if (!player.querySelector('.kk-panel:not(.kk-collapsed)')) player.querySelector('.kk-toggle').click();
+    }
+    showParty();
     panel.setQueue(queue, { ready: queue.length > 0 });
     // ?transcription: the "lyrics don't match" offer; then Use transcription / Back to lyrics
     let demoState = { mismatch: true, transcribing: false };

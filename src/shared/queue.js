@@ -1,7 +1,8 @@
 // The song queue: the songs to sing next, in order, kept in chrome.storage.local under QUEUE_KEY so
 // every YouTube tab can add to it. Pure functions here (tested in Node); storage in content/queue-store.js.
 //
-// A song: { id: YouTube video id, title: the video's title when it was added }.
+// A song: { id: YouTube video id, title: the video's title when it was added, singer?: who picked it
+// on their phone (party/: the phone queue) }.
 
 export const QUEUE_KEY = 'queue';
 export const MAX_QUEUE = 100;
@@ -17,13 +18,23 @@ export function normalizeQueue(raw) {
   for (const s of raw) {
     if (!s || !isVideoId(s.id) || seen.has(s.id)) continue;
     seen.add(s.id);
-    out.push({ id: s.id, title: typeof s.title === 'string' ? s.title : '' });
+    const song = { id: s.id, title: typeof s.title === 'string' ? s.title : '' };
+    const singer = cleanSinger(s.singer);
+    if (singer) song.singer = singer;
+    out.push(song);
     if (out.length === MAX_QUEUE) break;
   }
   return out;
 }
 
 export const isQueued = (queue, id) => queue.some((s) => s.id === id);
+
+export const MAX_SINGER = 30;
+/** A singer's name as shown: trimmed, spaces closed up, at most MAX_SINGER characters; '' if none. */
+export function cleanSinger(name) {
+  if (typeof name !== 'string') return '';
+  return [...name.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim()].slice(0, MAX_SINGER).join('');
+}
 
 /** Adds a song at the end (a song already queued stays where it is). */
 export function addSong(queue, song) {

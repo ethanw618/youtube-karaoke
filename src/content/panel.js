@@ -1,5 +1,7 @@
 // Collapsible karaoke control panel in the top-right corner of the player.
 
+import { qrSvg } from './qr-svg.js';
+
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 export class Panel {
@@ -23,6 +25,15 @@ export class Panel {
             <button type="button" class="kk-next" title="Skip to the next song in the queue">Next song ▶</button></div>
           <ol class="kk-queue-list"></ol>
           <div class="kk-queue-note"></div>
+        </div>
+        <div class="kk-party">
+          <label class="kk-row" title="People in the room scan a QR code with their phone and add songs. Needs the phone queue running on this computer: npm run party"><input type="checkbox" data-param="party"> Phones can add songs (QR code)</label>
+          <div class="kk-party-body" hidden>
+            <div class="kk-party-status"></div>
+            <div class="kk-party-qr"></div>
+            <div class="kk-party-url"></div>
+            <button type="button" class="kk-party-show">Show QR on the video</button>
+          </div>
         </div>
         <label class="kk-row">Vocal remover
           <select class="kk-engine"><option value="ai">AI</option><option value="classic">Classic</option></select></label>
@@ -108,6 +119,7 @@ export class Panel {
     this.#q('.kk-back-lyrics').addEventListener('click', () => this.h.onTranscription?.(false));
     this.#q('.kk-no-transcription').addEventListener('click', () => this.h.onDismissMismatch?.());
     this.#q('.kk-next').addEventListener('click', () => this.h.onNext?.());
+    this.#q('.kk-party-show').addEventListener('click', () => this.h.onPartyShow?.());
     this.#q('.kk-queue-list').addEventListener('click', (e) => {
       const b = e.target.closest('button[data-act]');
       const id = b?.closest('li')?.dataset.id;
@@ -256,6 +268,28 @@ export class Panel {
    * The song queue. ready: the first song's hidden copy is loaded, so it starts with no wait.
    * @param {Array<{ id: string, title: string }>} songs
    */
+  /**
+   * The phone queue's state: off, on but its server not running, or running (its join link and
+   * QR code). @param {{ on: boolean, running: boolean, joinUrl: string|null, shown: boolean }} p
+   */
+  setParty({ on, running, joinUrl, shown }) {
+    const body = this.#q('.kk-party-body');
+    body.hidden = !on;
+    if (!on) return;
+    this.#q('.kk-party-status').textContent = running
+      ? 'Scan with a phone on this Wi-Fi to add songs:'
+      : 'Start the phone queue on this computer: in the extension folder, run npm run party';
+    const qr = this.#q('.kk-party-qr');
+    if (qr.dataset.url !== (joinUrl || '')) {
+      qr.dataset.url = joinUrl || '';
+      qr.replaceChildren(...(running && joinUrl ? [qrSvg(joinUrl)] : []));
+    }
+    this.#q('.kk-party-url').textContent = running && joinUrl ? joinUrl : '';
+    const show = this.#q('.kk-party-show');
+    show.hidden = !(running && joinUrl);
+    show.textContent = shown ? 'Hide QR on the video' : 'Show QR on the video';
+  }
+
   setQueue(songs, { ready = false } = {}) {
     const list = this.#q('.kk-queue-list');
     this.#q('.kk-next').disabled = songs.length === 0;
@@ -278,6 +312,12 @@ export class Panel {
       const name = document.createElement('span');
       name.className = 'kk-queue-title';
       name.textContent = song.title || song.id;
+      if (song.singer) {
+        const who = document.createElement('span');
+        who.className = 'kk-queue-singer';
+        who.textContent = ` · ${song.singer}`;
+        name.append(who);
+      }
       const row = document.createElement('div');
       row.className = 'kk-queue-row';
       row.append(name, btn('up', '↑', 'Move up', i === 0), btn('down', '↓', 'Move down', i === songs.length - 1),

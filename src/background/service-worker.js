@@ -9,6 +9,7 @@ import { pickResult } from '../lyrics/pick.js';
 import { searchLoose, autoQueries } from '../lyrics/search.js';
 import { applyAutoOffset, applyManualOffset } from '../shared/offset-rules.js';
 import { isVideoId } from '../shared/queue.js';
+import { PARTY_PORT } from '../shared/party.js';
 
 const OFFSCREEN_URL = 'src/offscreen/offscreen.html';
 const SETUP_URL = 'src/setup/setup.html';
@@ -242,6 +243,22 @@ const HANDLERS = {
     const track = await getLrclib(id);
     await chrome.storage.local.set({ [key]: { ...saved, lyricsId: id, mayNotMatch: false } });
     return { lrc: track.syncedLyrics, lyricsfile: track.lyricsfile || null, track: brief(track) };
+  },
+
+  async [M.PARTY_SYNC]({ queue, now }) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${PARTY_PORT}/host/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Karaoke-Host': '1' },
+        body: JSON.stringify({ queue, now }),
+        signal: AbortSignal.timeout(2500),
+      });
+      if (!r.ok) return { ok: false };
+      const j = await r.json();
+      return { ok: true, joinUrl: typeof j.joinUrl === 'string' ? j.joinUrl : null, ops: Array.isArray(j.ops) ? j.ops : [] };
+    } catch {
+      return { ok: false }; // not running
+    }
   },
 
   async [M.QUEUE_PLAY]({ videoId, full = false }, sender) {

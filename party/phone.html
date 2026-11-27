@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>Karaoke queue</title>
+  <style>
+    :root {
+      --bg: #0f1115; --card: #1a1d24; --line: #2a2f3a; --text: #f2f3f5; --dim: #9aa3b2;
+      --accent: #2f8fff; --accent-text: #ffffff; --bad: #ff6b6b; --good: #4cd38a;
+    }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #f4f5f7; --card: #ffffff; --line: #dde1e7; --text: #14171c; --dim: #5d6573; --bad: #c62828; --good: #1b7f4b; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 system-ui, -apple-system, Roboto, sans-serif; }
+    main { max-width: 520px; margin: 0 auto; padding: 16px 16px calc(24px + env(safe-area-inset-bottom)); }
+    h1 { font-size: 22px; margin: 4px 0 12px; }
+    h2 { font-size: 15px; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin: 20px 0 8px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+    label { display: block; font-size: 14px; color: var(--dim); margin: 0 0 6px; }
+    input { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line);
+      border-radius: 10px; padding: 12px; }
+    input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .field + .field { margin-top: 12px; }
+    .row { display: flex; gap: 8px; }
+    .row input { flex: 1; min-width: 0; }
+    button { font: inherit; border: 0; border-radius: 10px; padding: 12px 16px; cursor: pointer;
+      background: var(--line); color: var(--text); }
+    button.primary { background: var(--accent); color: var(--accent-text); font-weight: 600; width: 100%; margin-top: 14px; }
+    button:disabled { opacity: .5; cursor: default; }
+    .hint { font-size: 13px; color: var(--dim); margin: 8px 0 0; }
+    #msg { min-height: 1.4em; margin: 10px 0 0; font-size: 14px; }
+    #msg.bad { color: var(--bad); } #msg.good { color: var(--good); }
+    ol { list-style: none; margin: 0; padding: 0; }
+    li { padding: 10px 0; border-top: 1px solid var(--line); }
+    li:first-child { border-top: 0; }
+    .title { overflow-wrap: anywhere; }
+    .who { font-size: 13px; color: var(--dim); margin-top: 2px; }
+    .mine .who { color: var(--accent); }
+    .acts { display: flex; gap: 8px; margin-top: 8px; }
+    .acts button { padding: 6px 12px; font-size: 14px; }
+    .empty { color: var(--dim); font-size: 14px; }
+    #conn { font-size: 13px; color: var(--dim); margin: 0 0 12px; }
+    #conn.bad { color: var(--bad); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>🎤 Karaoke queue</h1>
+    <p id="conn">Connecting…</p>
+    <div class="card">
+      <div class="field">
+        <label for="name">Your name</label>
+        <input id="name" autocomplete="nickname" maxlength="30" placeholder="So everyone knows whose turn it is">
+      </div>
+      <div class="field">
+        <label for="link">YouTube link</label>
+        <div class="row">
+          <input id="link" inputmode="url" autocomplete="off" placeholder="https://youtu.be/…">
+          <button type="button" id="paste">Paste</button>
+        </div>
+        <p class="hint">In the YouTube app: Share → Copy link, then paste it here.</p>
+      </div>
+      <button type="button" class="primary" id="add">Add my song</button>
+      <p id="msg" role="status"></p>
+    </div>
+
+    <h2>Now singing</h2>
+    <div class="card" id="now"><span class="empty">Nothing yet</span></div>
+
+    <h2>Up next</h2>
+    <div class="card"><ol id="queue"></ol></div>
+  </main>
+  <script>
+    const K = new URLSearchParams(location.search).get('k') || '';
+    const $ = (id) => document.getElementById(id);
+    const NAME_KEY = 'karaoke-name';
+    try { $('name').value = localStorage.getItem(NAME_KEY) || ''; } catch {}
+    const myName = () => $('name').value.trim().replace(/\s+/g, ' ');
+    const mine = (s) => s.singer && myName() && s.singer.toLowerCase() === myName().toLowerCase();
+
+    function say(text, kind = '') { $('msg').textContent = text; $('msg').className = kind; }
+
+    async function api(path, body) {
+      const r = await fetch(`/api/${path}?k=${encodeURIComponent(K)}`, body
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+        : { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Something went wrong');
+      return j;
+    }
+
+    function songItem(s, { waiting = false } = {}) {
+      const li = document.createElement('li');
+      if (mine(s)) li.className = 'mine';
+      const t = document.createElement('div');
+      t.className = 'title';
+      t.textContent = s.title || `YouTube video ${s.id}`;
+      const w = document.createElement('div');
+      w.className = 'who';
+      w.textContent = (s.singer ? `${s.singer}` : 'Added on the karaoke screen') + (waiting ? ' · on its way to the queue…' : '');
+      li.append(t, w);
+      if (mine(s)) {
+        const acts = document.createElement('div');
+        acts.className = 'acts';
+        const b = (text, op) => {
+          const x = document.createElement('button');
+          x.type = 'button';
+          x.textContent = text;
+          x.addEventListener('click', () => request(op, s.id));
+          return x;
+        };
+        if (!waiting) acts.append(b('Later', 'later'));
+        acts.append(b('Remove', 'remove'));
+        li.append(acts);
+      }
+      return li;
+    }
+
+    function render(st) {
+      $('conn').textContent = st.connected ? 'Connected to the karaoke screen' : 'The karaoke screen isn\'t connected: songs wait here until it is';
+      $('conn').className = st.connected ? '' : 'bad';
+      const now = $('now');
+      if (st.now) {
+        const t = document.createElement('div');
+        t.className = 'title';
+        t.textContent = st.now.title || `YouTube video ${st.now.id}`;
+        const w = document.createElement('div');
+        w.className = 'who';
+        w.textContent = st.now.singer || '';
+        now.replaceChildren(t, ...(st.now.singer ? [w] : []));
+      } else {
+        const e = document.createElement('span');
+        e.className = 'empty';
+        e.textContent = 'Nothing yet';
+        now.replaceChildren(e);
+      }
+      const items = [...st.queue.map((s) => songItem(s)), ...st.waiting.map((s) => songItem(s, { waiting: true }))];
+      if (!items.length) {
+        const e = document.createElement('li');
+        e.className = 'empty';
+        e.textContent = 'No songs queued: add yours!';
+        items.push(e);
+      }
+      $('queue').replaceChildren(...items);
+    }
+
+    let last = null, lastKey = '';
+    async function refresh() {
+      try {
+        last = await api('state');
+        // redrawn only when something changed (a redraw under a finger would lose the tap)
+        const key = JSON.stringify(last) + myName();
+        if (key !== lastKey) { lastKey = key; render(last); }
+      } catch (err) {
+        $('conn').textContent = err.message === 'Failed to fetch' ? 'Can\'t reach the karaoke computer: same Wi-Fi?' : err.message;
+        $('conn').className = 'bad';
+      }
+    }
+
+    async function request(op, id) {
+      const singer = myName();
+      if (!singer) { say('Type your name first', 'bad'); $('name').focus(); return; }
+      try {
+        await api('request', { op, id, singer });
+        say(op === 'remove' ? 'Taken out' : 'Moved one place later', 'good');
+        setTimeout(refresh, 2500);
+      } catch (err) { say(err.message, 'bad'); }
+    }
+
+    $('name').addEventListener('change', () => {
+      try { localStorage.setItem(NAME_KEY, myName()); } catch {}
+      if (last) render(last);
+    });
+    $('paste').addEventListener('click', async () => {
+      try { $('link').value = await navigator.clipboard.readText(); } catch { say('Long-press the box and choose Paste', ''); $('link').focus(); }
+    });
+    $('add').addEventListener('click', async () => {
+      const singer = myName();
+      if (!singer) { say('Type your name first', 'bad'); $('name').focus(); return; }
+      try { localStorage.setItem(NAME_KEY, singer); } catch {}
+      $('add').disabled = true;
+      say('Adding…');
+      try {
+        const r = await api('request', { op: 'add', link: $('link').value, singer });
+        say(`Added${r.title ? `: ${r.title}` : ''}`, 'good');
+        $('link').value = '';
+        refresh();
+      } catch (err) { say(err.message, 'bad'); }
+      $('add').disabled = false;
+    });
+
+    if (!K) { $('conn').textContent = 'Scan the QR code on the karaoke screen to join'; $('conn').className = 'bad'; }
+    else { refresh(); setInterval(refresh, 3000); }
+  </script>
+</body>
+</html>

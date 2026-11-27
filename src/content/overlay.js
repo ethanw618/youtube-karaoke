@@ -4,6 +4,7 @@
 
 import { frameState } from '../lyrics/schedule.js';
 import { lineSegments } from '../lyrics/backing.js';
+import { qrSvg } from './qr-svg.js';
 
 /** Font size that makes a line fit: base if it fits, else scaled down, never below minSize. */
 export function fitFontSize(textWidthAtBase, maxWidth, baseSize, minSize = 14) {
@@ -59,6 +60,21 @@ export class Overlay {
   /** New timings for the same lines (same indexes): keeps what's on screen, no flicker. */
   updateSchedule(schedule) {
     this.schedule = schedule;
+  }
+
+  /** The phone queue's QR code, big on the video for the room to scan; null hides it. */
+  setPartyQr(url) {
+    if ((this.partyQr?.dataset.url ?? null) === (url || null)) return;
+    this.partyQr?.remove();
+    this.partyQr = null;
+    if (!url) return;
+    const box = el('div', 'kk-party-big');
+    box.dataset.url = url;
+    const cap = el('div', 'kk-party-cap');
+    cap.textContent = 'Scan to add your song';
+    box.append(qrSvg(url), cap);
+    this.root.append(box);
+    this.partyQr = box;
   }
 
   setBand(on) {
