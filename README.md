@@ -42,11 +42,13 @@ away from the speakers to avoid howling.
   and ✕ to remove a song. **Next song ▶** skips to the next song now.
 - **Random order** in the panel picks the next song at random from the queue each time a song
   starts, so it can still be got ready while the current one plays.
-- When a song ends, the next one starts by itself. In AI mode it starts without the countdown:
-  about 90 s before the end, the next song's invisible copy loads (muted, sitting through any ad)
-  and its lyrics are looked up. In the current song's last seconds (as many as the AI looks
-  ahead) the current copy has already finished, so the next song's start goes through the AI then. Skipping mid-song with Next song
-  still shows the countdown.
+- When a song ends, the next one starts by itself. In AI mode it starts without the countdown: in
+  the current song's last seconds (as many as the AI looks ahead) its invisible copy has already
+  finished, so the next song's start goes through the AI then.
+- Getting songs ready ahead: once a song has played 10 s, the next song's video loads hidden and
+  muted and sits through its ad, and the lyrics of the first 10 queued songs are looked up. So
+  **Next song ▶** mid-song only waits for the AI's look-ahead countdown (the AI can only start on
+  a song once its sound is playing), not for YouTube or the lyrics.
 - The queue is kept in the extension's storage until you empty it.
 
 ### Phones (QR code)
@@ -63,8 +65,8 @@ People in the room can add songs from their phones, with nothing going through t
 
 - Phones' songs take turns: everyone's first song before anyone's second. Songs queued on the
   karaoke screen itself count as one more singer, and you can still reorder anything in the panel.
-- On their phone, people see what's singing and what's next, and can move their own songs later
-  or take them out.
+- Phones have the karaoke screen's controls too: pause or play, skip to the next song, ⏭ play a
+  song next, ↑ ↓ reorder, ✕ remove, and Random order. Anyone with the room's QR code can use them.
 - The QR code holds the room's secret, new each time the server starts. Without it a phone can't
   see or add anything, and only this computer's karaoke tab can collect the requests.
 - The server sends phones' searches to YouTube (reading its results page, no API key) and looks

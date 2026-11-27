@@ -4,12 +4,39 @@
 import * as M from '../shared/messages.js';
 import { migrateMicParams } from '../audio/mic.js';
 import { DEFAULT_ENGINE } from '../audio/engines/registry.js';
-import { searchLrclib, getLrclib } from '../lyrics/lrclib.js';
+import { searchLrclib as searchLrclibLive, getLrclib as getLrclibLive } from '../lyrics/lrclib.js';
 import { pickResult } from '../lyrics/pick.js';
 import { searchLoose, autoQueries } from '../lyrics/search.js';
 import { applyAutoOffset, applyManualOffset } from '../shared/offset-rules.js';
 import { isVideoId } from '../shared/queue.js';
 import { PARTY_PORT } from '../shared/party.js';
+
+// LRCLIB answers, kept for a while in session storage (memory; gone when the browser closes): the
+// queued songs' lyrics are looked up ahead (LYRICS_WARM), so a song's own lookup when it starts is
+// instant. Only song titles go to LRCLIB, as always.
+const LRCLIB_CACHE_MS = 2 * 60 * 60 * 1000;
+const LRCLIB_CACHE_MAX = 120; // session storage holds 10 MB; a search answer can be ~100 kB
+const lrclibMemo = new Map(); // key → promise, for lookups in flight
+async function cachedLrclib(key, live) {
+  const sk = `lrclib:${key}`;
+  const got = (await chrome.storage.session.get(sk).catch(() => ({})))[sk];
+  if (got && Date.now() - got.at < LRCLIB_CACHE_MS) return got.v;
+  if (lrclibMemo.has(key)) return lrclibMemo.get(key);
+  const p = live().then(async (v) => {
+    await chrome.storage.session.set({ [sk]: { at: Date.now(), v } }).catch(() => {});
+    trimLrclibCache();
+    return v;
+  }).finally(() => lrclibMemo.delete(key));
+  lrclibMemo.set(key, p);
+  return p;
+}
+async function trimLrclibCache() {
+  const all = await chrome.storage.session.get(null).catch(() => ({}));
+  const keys = Object.keys(all).filter((k) => k.startsWith('lrclib:')).sort((a, b) => all[a].at - all[b].at);
+  if (keys.length > LRCLIB_CACHE_MAX) await chrome.storage.session.remove(keys.slice(0, keys.length - LRCLIB_CACHE_MAX)).catch(() => {});
+}
+const searchLrclib = (q) => cachedLrclib(`q:${q}`, () => searchLrclibLive(q));
+const getLrclib = (id) => cachedLrclib(`id:${id}`, () => getLrclibLive(id));
 
 const OFFSCREEN_URL = 'src/offscreen/offscreen.html';
 const SETUP_URL = 'src/setup/setup.html';
@@ -198,6 +225,19 @@ const HANDLERS = {
     await toOffscreen({ type: M.OFFSCREEN_PASSTHROUGH, on: !msg.isWatch });
   },
 
+  /** A queued song's lyric lookups done ahead into the cache (nothing is picked or saved yet). */
+  async [M.LYRICS_WARM]({ videoId, title }) {
+    if (!isVideoId(videoId) || typeof title !== 'string' || !title.trim()) return false;
+    const saved = (await chrome.storage.local.get(`video:${videoId}`))[`video:${videoId}`] || {};
+    try {
+      if (saved.lyricsId) await getLrclib(saved.lyricsId);
+      else for (const q of autoQueries(title)) await searchLrclib(q);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
   async [M.LYRICS_AUTO]({ videoId, title, duration }) {
     const key = `video:${videoId}`;
     const saved = (await chrome.storage.local.get(key))[key] || {};
@@ -245,12 +285,12 @@ const HANDLERS = {
     return { lrc: track.syncedLyrics, lyricsfile: track.lyricsfile || null, track: brief(track) };
   },
 
-  async [M.PARTY_SYNC]({ queue, now, shuffle }) {
+  async [M.PARTY_SYNC]({ queue, now, shuffle, paused }) {
     try {
       const r = await fetch(`http://127.0.0.1:${PARTY_PORT}/host/sync`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Karaoke-Host': '1' },
-        body: JSON.stringify({ queue, now, shuffle: shuffle === true }),
+        body: JSON.stringify({ queue, now, shuffle: shuffle === true, paused: paused === true }),
         signal: AbortSignal.timeout(2500),
       });
       if (!r.ok) return { ok: false };

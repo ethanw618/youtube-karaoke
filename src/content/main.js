@@ -25,7 +25,7 @@ import { bracketRanges } from '../lyrics/backing.js';
 import { Standby } from './standby.js';
 import { QueueButton } from './queue-button.js';
 import { QueueThumbs } from './queue-thumbs.js';
-import { applyPartyOps } from '../shared/party.js';
+import { applyPartyOps, partyControls } from '../shared/party.js';
 import { loadQueue, editQueue, onQueueChange } from './queue-store.js';
 import { addSong, removeSong, moveSong, isQueued, wantStandby, playNextSong, pickRandomNext } from '../shared/queue.js';
 
@@ -159,13 +159,40 @@ async function partyTick() {
   try {
     const id = st.videoId;
     const now = id ? { id, title: getVideoTitle(), singer: st.nowSong?.id === id ? st.nowSong.singer : undefined } : null;
-    const r = await send({ type: M.PARTY_SYNC, queue: st.queue, now, shuffle: !!st.params.shuffle });
+    const paused = !!getVideo()?.paused && !st.handover;
+    const r = await send({ type: M.PARTY_SYNC, queue: st.queue, now, shuffle: !!st.params.shuffle, paused });
     st.party.running = !!r?.ok;
     st.party.joinUrl = r?.ok ? r.joinUrl : null;
-    if (r?.ok && r.ops.length) await editQueue((q) => applyPartyOps(q, r.ops).queue);
+    if (r?.ok && r.ops.length) {
+      await editQueue((q) => applyPartyOps(q, r.ops).queue);
+      for (const c of partyControls(r.ops)) partyControl(c);
+    }
   } finally {
     st.party.busy = false;
     refreshParty();
+  }
+}
+
+/** A phone's playback controls: skip, pause or play, random order (shared/party.js partyControls). */
+function partyControl(c) {
+  const v = getVideo();
+  if (c.op === 'next') { if (c.nowId && c.nowId === st.videoId) playNext({ ended: false }); }
+  else if (c.op === 'pause') v?.pause();
+  else if (c.op === 'play') v?.play().catch(() => {});
+  else if (c.op === 'shuffle') { setParams({ shuffle: c.on }); st.panel?.setParams({ shuffle: c.on }); }
+}
+
+/** A change to the settings, from the panel (or a phone's random order). */
+function setParams(p) {
+  const duets = st.params.duets, shuffle = st.params.shuffle;
+  st.params = { ...st.params, ...p };
+  send({ type: M.PARAMS_SET, params: p });
+  if ('party' in p) { refreshParty(); partyTick(); }
+  if (p.shuffle && !shuffle) editQueue((q) => pickRandomNext(q)); // random order on: a random song next
+  // duet singers turned on or off: the same lines, coloured and labelled by singer or not
+  // (who sings is still worked out when off: it times the bracketed parts sung over a line)
+  if ('duets' in p && !!p.duets !== !!duets && st.lines.length && !st.transcribed) {
+    st.overlay?.setSchedule(scheduleOf(st.liveMode && st.shown ? st.shown : st.lines)); // redrawn now
   }
 }
 
@@ -176,8 +203,29 @@ function refreshParty() {
   st.overlay?.setPartyQr(st.party.shown ? st.party.joinUrl : null);
 }
 
+// every queued song's lyrics looked up ahead (the first WARM_AHEAD), one at a time, once each
+const WARM_AHEAD = 10;
+const warmed = new Set();
+let warming = false;
+async function warmQueueLyrics() {
+  if (warming || !st.on) return;
+  warming = true;
+  try {
+    for (const s of st.queue.slice(0, WARM_AHEAD)) {
+      if (!s.title || warmed.has(s.id)) continue;
+      warmed.add(s.id);
+      await send({ type: M.LYRICS_WARM, videoId: s.id, title: s.title });
+    }
+  } finally {
+    warming = false;
+  }
+  // songs queued while that ran
+  if (st.queue.slice(0, WARM_AHEAD).some((s) => s.title && !warmed.has(s.id))) warmQueueLyrics();
+}
+
 function onQueue(queue) {
   st.queue = queue;
+  warmQueueLyrics();
   updateQueueButton();
   queueThumbs.update(queue);
   syncStandby();
@@ -322,7 +370,7 @@ send({ type: M.STATE_GET }).then((s) => {
 
 function setOn(on) {
   st.on = on;
-  if (on) onNavigate();
+  if (on) { onNavigate(); warmQueueLyrics(); }
   else unmount();
 }
 
@@ -892,18 +940,7 @@ function mount() {
   st.overlay = new Overlay(player);
   st.overlay.setBand(st.band);
   st.panel = new Panel(player, {
-    onParams(p) {
-      const duets = st.params.duets, shuffle = st.params.shuffle;
-      st.params = { ...st.params, ...p };
-      send({ type: M.PARAMS_SET, params: p });
-      if ('party' in p) { refreshParty(); partyTick(); }
-      if (p.shuffle && !shuffle) editQueue((q) => pickRandomNext(q)); // random order on: a random song next
-      // duet singers turned on or off: the same lines, coloured and labelled by singer or not
-      // (who sings is still worked out when off: it times the bracketed parts sung over a line)
-      if ('duets' in p && !!p.duets !== !!duets && st.lines.length && !st.transcribed) {
-        st.overlay.setSchedule(scheduleOf(st.liveMode && st.shown ? st.shown : st.lines)); // redrawn now
-      }
-    },
+    onParams: setParams,
     onOffset(d) {
       st.offset = d === 'reset' ? 0 : Math.round((st.offset + d) * 10) / 10;
       st.panel.setOffset(st.offset);

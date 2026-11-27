@@ -52,30 +52,48 @@ export function fairInsert(queue, song) {
 }
 
 /**
- * What phones asked for, applied to the queue, in order:
+ * What phones asked for, applied to the queue, in order (anyone in the room can change it, as on
+ * the karaoke screen; the room's secret keeps everyone else out):
  *   { op: 'add', id, title, singer }: a song, in its turn (fair) or at the end (fair false);
- *   { op: 'remove', id, singer }: their own song out;
- *   { op: 'later', id, singer }: their own song one place later.
- * A phone can only remove or move a song it added (the same singer name).
+ *   { op: 'remove', id }: a song out;
+ *   { op: 'top', id }: a song next; { op: 'up' | 'down', id }: one place earlier or later.
+ * The playback controls ('next', 'pause', 'play', 'shuffle': partyControls) are left out.
  * @returns {{ queue, changed: boolean }}
  */
 export function applyPartyOps(queue, ops, { fair = true } = {}) {
   let q = queue;
   for (const o of Array.isArray(ops) ? ops : []) {
     if (!o || !isVideoId(o.id)) continue;
-    const singer = cleanSinger(o.singer);
-    if (o.op === 'add' && singer) {
+    if (o.op === 'add') {
+      const singer = cleanSinger(o.singer);
+      if (!singer) continue;
       const song = { id: o.id, title: typeof o.title === 'string' ? o.title.slice(0, 200) : '', singer };
       q = fair ? fairInsert(q, song) : (isQueued(q, song.id) || q.length >= MAX_QUEUE ? q : [...q, song]);
       continue;
     }
     const i = q.findIndex((s) => s.id === o.id);
-    if (i < 0 || !singer || key(q[i].singer) !== key(singer)) continue;
+    if (i < 0) continue;
+    const j = o.op === 'top' ? 0 : o.op === 'up' ? i - 1 : o.op === 'down' || o.op === 'later' ? i + 1 : null;
     if (o.op === 'remove') q = [...q.slice(0, i), ...q.slice(i + 1)];
-    else if (o.op === 'later' && i + 1 < q.length) {
+    else if (j !== null && j >= 0 && j < q.length && j !== i) {
       q = [...q];
-      [q[i], q[i + 1]] = [q[i + 1], q[i]];
+      const [song] = q.splice(i, 1);
+      q.splice(j, 0, song);
     }
   }
   return { queue: q, changed: q !== queue };
+}
+
+export const QUEUE_OPS = ['add', 'remove', 'top', 'up', 'down', 'later'];
+export const CONTROL_OPS = ['next', 'pause', 'play', 'shuffle'];
+
+/**
+ * The playback controls phones asked for, for the karaoke tab, latest last:
+ *   { op: 'next', nowId }: skip the song on screen (only if it's still nowId: two phones pressing
+ *   at once skip one song); { op: 'pause' | 'play' }; { op: 'shuffle', on }: random order.
+ */
+export function partyControls(ops) {
+  return (Array.isArray(ops) ? ops : []).filter((o) => o && CONTROL_OPS.includes(o.op))
+    .map((o) => (o.op === 'next' ? { op: 'next', nowId: isVideoId(o.nowId) ? o.nowId : null }
+      : o.op === 'shuffle' ? { op: 'shuffle', on: o.on === true } : { op: o.op }));
 }

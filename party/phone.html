@@ -53,13 +53,37 @@
     .result button { flex: none; padding: 8px 12px; background: var(--accent); color: var(--accent-text); font-weight: 600; }
     .result button.done { background: var(--line); color: var(--dim); }
     .or { text-align: center; color: var(--dim); font-size: 13px; margin: 14px 0 10px; }
-    #shuffle { font-size: 13px; color: var(--dim); margin: -4px 0 8px; }
+    .now-row { display: flex; gap: 10px; align-items: center; }
+    .now-row .meta { flex: 1; min-width: 0; }
+    .now-acts { display: flex; gap: 8px; flex: none; }
+    .now-acts button { min-width: 52px; padding: 10px 12px; font-size: 18px; }
+    .item { display: flex; gap: 8px; align-items: center; }
+    .item .meta { flex: 1; min-width: 0; }
+    .icons { display: flex; gap: 4px; flex: none; }
+    .icons button { width: 36px; height: 36px; padding: 0; font-size: 16px; }
+    .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+    .switch label { margin: 0; color: var(--text); font-size: 15px; }
+    .switch input { width: auto; transform: scale(1.4); margin-right: 4px; }
+    #toast { position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+      background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 18px; font-size: 14px;
+      opacity: 0; transition: opacity .2s; pointer-events: none; max-width: calc(100% - 32px); }
+    #toast.on { opacity: .92; }
   </style>
 </head>
 <body>
   <main>
     <h1>🎤 Karaoke queue</h1>
     <p id="conn">Connecting…</p>
+    <h2>Now singing</h2>
+    <div class="card now-row">
+      <div class="meta" id="now"><span class="empty">Nothing yet</span></div>
+      <div class="now-acts">
+        <button type="button" id="pause" aria-label="Pause" title="Pause">⏸</button>
+        <button type="button" id="skip" aria-label="Next song" title="Next song">⏭</button>
+      </div>
+    </div>
+
+    <h2>Add a song</h2>
     <div class="card">
       <div class="field">
         <label for="name">Your name</label>
@@ -86,13 +110,13 @@
       <p id="msg" role="status"></p>
     </div>
 
-    <h2>Now singing</h2>
-    <div class="card" id="now"><span class="empty">Nothing yet</span></div>
-
     <h2>Up next</h2>
-    <p id="shuffle" hidden>Random order is on: the next song is picked at random</p>
-    <div class="card"><ol id="queue"></ol></div>
+    <div class="card">
+      <div class="switch"><label for="shuffle">Random order</label><input type="checkbox" id="shuffle"></div>
+      <ol id="queue"></ol>
+    </div>
   </main>
+  <div id="toast" role="status"></div>
   <script>
     const K = new URLSearchParams(location.search).get('k') || '';
     const $ = (id) => document.getElementById(id);
@@ -113,37 +137,45 @@
       return j;
     }
 
-    function songItem(s, { waiting = false } = {}) {
+    function songItem(s, { waiting = false, i = 0, n = 0 } = {}) {
       const li = document.createElement('li');
-      if (mine(s)) li.className = 'mine';
+      li.className = 'item' + (mine(s) ? ' mine' : '');
+      const meta = document.createElement('div');
+      meta.className = 'meta';
       const t = document.createElement('div');
       t.className = 'title';
       t.textContent = s.title || `YouTube video ${s.id}`;
       const w = document.createElement('div');
       w.className = 'who';
       w.textContent = (s.singer ? `${s.singer}` : 'Added on the karaoke screen') + (waiting ? ' · on its way to the queue…' : '');
-      li.append(t, w);
-      if (mine(s)) {
-        const acts = document.createElement('div');
-        acts.className = 'acts';
-        const b = (text, op) => {
-          const x = document.createElement('button');
-          x.type = 'button';
-          x.textContent = text;
-          x.addEventListener('click', () => request(op, s.id));
-          return x;
-        };
-        if (!waiting) acts.append(b('Later', 'later'));
-        acts.append(b('Remove', 'remove'));
-        li.append(acts);
-      }
+      meta.append(t, w);
+      const icons = document.createElement('div');
+      icons.className = 'icons';
+      const b = (text, op, label, disabled = false) => {
+        const x = document.createElement('button');
+        x.type = 'button';
+        x.textContent = text;
+        x.title = label;
+        x.setAttribute('aria-label', label);
+        x.disabled = disabled;
+        x.addEventListener('click', () => request(op, s.id));
+        return x;
+      };
+      if (!waiting) icons.append(b('⏭', 'top', 'Play next', i === 0), b('↑', 'up', 'Move up', i === 0), b('↓', 'down', 'Move down', i === n - 1));
+      icons.append(b('✕', 'remove', 'Remove from the queue'));
+      li.append(meta, icons);
       return li;
     }
 
     function render(st) {
       $('conn').textContent = st.connected ? 'Connected to the karaoke screen' : 'The karaoke screen isn\'t connected: songs wait here until it is';
       $('conn').className = st.connected ? '' : 'bad';
-      $('shuffle').hidden = !st.shuffle;
+      $('shuffle').checked = !!st.shuffle;
+      $('pause').textContent = st.paused ? '▶' : '⏸';
+      $('pause').title = st.paused ? 'Play' : 'Pause';
+      $('pause').setAttribute('aria-label', $('pause').title);
+      $('pause').disabled = $('skip').disabled = !st.connected || !st.now;
+      $('shuffle').disabled = !st.connected;
       const now = $('now');
       if (st.now) {
         const t = document.createElement('div');
@@ -159,7 +191,7 @@
         e.textContent = 'Nothing yet';
         now.replaceChildren(e);
       }
-      const items = [...st.queue.map((s) => songItem(s)), ...st.waiting.map((s) => songItem(s, { waiting: true }))];
+      const items = [...st.queue.map((s, i) => songItem(s, { i, n: st.queue.length })), ...st.waiting.map((s) => songItem(s, { waiting: true }))];
       if (!items.length) {
         const e = document.createElement('li');
         e.className = 'empty';
@@ -182,15 +214,29 @@
       }
     }
 
-    async function request(op, id) {
-      const singer = myName();
-      if (!singer) { say('Type your name first', 'bad'); $('name').focus(); return; }
-      try {
-        await api('request', { op, id, singer });
-        say(op === 'remove' ? 'Taken out' : 'Moved one place later', 'good');
-        setTimeout(refresh, 2500);
-      } catch (err) { say(err.message, 'bad'); }
+    let toastTimer = 0;
+    function toast(text) {
+      $('toast').textContent = text;
+      $('toast').className = 'on';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { $('toast').className = ''; }, 2200);
     }
+    const DONE = { remove: 'Taken out', top: 'Plays next', up: 'Moved up', down: 'Moved down',
+      next: 'Skipping to the next song', pause: 'Paused', play: 'Playing', shuffle: 'Random order changed' };
+
+    /** A change to the queue or playback; it shows once the karaoke screen has made it (≤ 2 s). */
+    async function request(op, id, extra = {}) {
+      try {
+        await api('request', { op, id, singer: myName(), ...extra });
+        toast(DONE[op] || 'Done');
+        setTimeout(refresh, 700);
+        setTimeout(refresh, 2500);
+      } catch (err) { toast(err.message); }
+    }
+
+    $('pause').addEventListener('click', () => request(last?.paused ? 'play' : 'pause'));
+    $('skip').addEventListener('click', () => request('next', undefined, { nowId: last?.now?.id }));
+    $('shuffle').addEventListener('change', (e) => request('shuffle', undefined, { on: e.target.checked }));
 
     $('name').addEventListener('change', () => {
       try { localStorage.setItem(NAME_KEY, myName()); } catch {}

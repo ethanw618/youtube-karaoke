@@ -17,7 +17,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { PARTY_PORT, parseVideoLink } from '../src/shared/party.js';
+import { PARTY_PORT, parseVideoLink, QUEUE_OPS, CONTROL_OPS } from '../src/shared/party.js';
 import { cleanSinger, isVideoId, normalizeQueue } from '../src/shared/queue.js';
 import { qrEncode } from '../src/shared/qr.js';
 import { searchYouTube } from './youtube-search.mjs';
@@ -50,6 +50,7 @@ const state = {
   queue: [], // the queue as the karaoke tab last said (it decides)
   now: null, // the song on screen: { id, title, singer? }
   shuffle: false, // the karaoke tab plays the queue in random order
+  paused: false, // the song on screen is paused
   hostSeen: 0,
 };
 const hits = new Map(); // ip → times of recent requests
@@ -104,6 +105,7 @@ function phoneState() {
     now: state.now,
     connected: Date.now() - state.hostSeen < HOST_SEEN_MS,
     shuffle: state.shuffle,
+    paused: state.paused,
     waiting: state.inbox.filter((o) => o.op === 'add').map(({ id, title, singer }) => ({ id, title, singer })),
   };
 }
@@ -113,9 +115,9 @@ async function onPhoneRequest(req, res, ip) {
   let body;
   try { body = await readJson(req, 4096); } catch { return send(res, 400, { error: 'Bad request' }); }
   const singer = cleanSinger(body.singer);
-  if (!singer) return send(res, 400, { error: 'Type your name first' });
   const op = body.op;
   if (op === 'add') {
+    if (!singer) return send(res, 400, { error: 'Type your name first' });
     const id = parseVideoLink(body.link);
     if (!id) return send(res, 400, { error: "That isn't a YouTube video link" });
     if (state.queue.some((s) => s.id === id) || state.inbox.some((o) => o.op === 'add' && o.id === id)) {
@@ -127,11 +129,18 @@ async function onPhoneRequest(req, res, ip) {
     state.inbox.push({ op, id, title, singer, at: Date.now() });
     return send(res, 200, { ok: true, id, title });
   }
-  if ((op === 'remove' || op === 'later') && isVideoId(body.id)) {
+  if (state.inbox.length >= MAX_INBOX) return send(res, 503, { error: 'The queue is busy: try again soon' });
+  if (QUEUE_OPS.includes(op) && isVideoId(body.id)) {
     // a song still waiting to be picked up just goes; a queued one is the karaoke tab's to change
-    const waiting = state.inbox.findIndex((o) => o.op === 'add' && o.id === body.id && o.singer.toLowerCase() === singer.toLowerCase());
+    const waiting = state.inbox.findIndex((o) => o.op === 'add' && o.id === body.id);
     if (op === 'remove' && waiting >= 0) state.inbox.splice(waiting, 1);
-    else if (state.inbox.length < MAX_INBOX) state.inbox.push({ op, id: body.id, singer, at: Date.now() });
+    else state.inbox.push({ op, id: body.id, singer, at: Date.now() });
+    return send(res, 200, { ok: true });
+  }
+  if (CONTROL_OPS.includes(op)) {
+    state.inbox.push({ op, nowId: isVideoId(body.nowId) ? body.nowId : null, on: body.on === true, singer, at: Date.now() });
+    if (op === 'pause' || op === 'play') state.paused = op === 'pause'; // shown at once; the tab's next sync says for sure
+    if (op === 'shuffle') state.shuffle = body.on === true;
     return send(res, 200, { ok: true });
   }
   return send(res, 400, { error: 'Bad request' });
@@ -147,8 +156,14 @@ async function onHostSync(req, res) {
     : null;
   state.now = now;
   state.shuffle = body.shuffle === true;
+  state.paused = body.paused === true;
   state.hostSeen = Date.now();
   const ops = state.inbox.splice(0);
+  // the tab said how things were before it saw these: what phones just asked for shows meanwhile
+  for (const o of ops) {
+    if (o.op === 'pause' || o.op === 'play') state.paused = o.op === 'pause';
+    if (o.op === 'shuffle') state.shuffle = o.on;
+  }
   return send(res, 200, { ok: true, joinUrl: JOIN_URL, ops });
 }
 

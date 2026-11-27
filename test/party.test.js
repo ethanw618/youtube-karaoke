@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { parseVideoLink, fairInsert, applyPartyOps } from '../src/shared/party.js';
+import { parseVideoLink, fairInsert, applyPartyOps, partyControls } from '../src/shared/party.js';
 import { normalizeQueue, cleanSinger } from '../src/shared/queue.js';
 import { qrEncode } from '../src/shared/qr.js';
 
@@ -41,13 +41,22 @@ test('songs queued on the karaoke screen count as one singer of their own', () =
   assert.deepEqual(q.map((s) => s.id), [ID('a'), ID('c'), ID('b')]);
 });
 
-test('phones remove or move only their own songs', () => {
+test('phones change the queue as the karaoke screen can: next, up, down, out', () => {
   const q = [S('a', 'Ann'), S('b', 'Ben'), S('c', 'Ann')];
-  assert.equal(applyPartyOps(q, [{ op: 'remove', id: ID('b'), singer: 'Ann' }]).changed, false);
-  assert.deepEqual(applyPartyOps(q, [{ op: 'remove', id: ID('b'), singer: 'ben' }]).queue.map((s) => s.id), [ID('a'), ID('c')]);
-  assert.deepEqual(applyPartyOps(q, [{ op: 'later', id: ID('a'), singer: 'Ann' }]).queue.map((s) => s.id), [ID('b'), ID('a'), ID('c')]);
+  const ids = (ops) => applyPartyOps(q, ops).queue.map((s) => s.id[0]);
+  assert.deepEqual(ids([{ op: 'remove', id: ID('b') }]), ['a', 'c']);
+  assert.deepEqual(ids([{ op: 'top', id: ID('c') }]), ['c', 'a', 'b']);
+  assert.deepEqual(ids([{ op: 'up', id: ID('b') }]), ['b', 'a', 'c']);
+  assert.deepEqual(ids([{ op: 'down', id: ID('a') }, { op: 'down', id: ID('a') }]), ['b', 'c', 'a']);
+  assert.equal(applyPartyOps(q, [{ op: 'up', id: ID('a') }, { op: 'top', id: ID('z') }, { op: 'next' }]).changed, false);
   const added = applyPartyOps(q, [{ op: 'add', id: ID('d'), title: 'Made-up', singer: 'Ben' }, { op: 'add', id: ID('e'), singer: '' }]);
-  assert.deepEqual(added.queue.map((s) => s.id), [ID('a'), ID('b'), ID('c'), ID('d')]); // a nameless request is dropped
+  assert.deepEqual(added.queue.map((s) => s.id), [ID('a'), ID('b'), ID('c'), ID('d')]); // a nameless add is dropped
+});
+
+test("phones' playback controls, for the karaoke tab", () => {
+  assert.deepEqual(partyControls([{ op: 'add', id: ID('a') }, { op: 'next', nowId: ID('b') }, { op: 'pause' },
+    { op: 'shuffle', on: true }, { op: 'next', nowId: 'bad' }, { op: 'explode' }]),
+  [{ op: 'next', nowId: ID('b') }, { op: 'pause' }, { op: 'shuffle', on: true }, { op: 'next', nowId: null }]);
 });
 
 test('QR codes: the size the text needs, and the fixed patterns in place', () => {
@@ -103,7 +112,14 @@ test('companion server: phones ask, the karaoke tab collects; strangers are refu
     assert.deepEqual(r.ops.map((o) => [o.op, o.id, o.singer]), [['add', 'aaaaaaaaaaa', 'Ann']]);
     assert.deepEqual((await (await host({ queue: [] })).json()).ops, []); // collected once
 
+    // a control is passed on, and shows on phones at once
+    assert.equal((await post(`/api/request?k=${k}`, { op: 'pause' })).status, 200);
+    assert.equal((await post(`/api/request?k=${k}`, { op: 'fly' })).status, 400);
+    const after = await (await host({ queue: [], paused: false })).json();
+    assert.deepEqual(after.ops.map((o) => o.op), ['pause']);
+
     st = await (await fetch(`${base}/api/state?k=${k}`)).json();
+    assert.equal(st.paused, true); // the tab hasn't said it paused yet
     assert.equal(st.connected, true);
     assert.equal(st.now, null);
     const page = await fetch(`${base}/`);

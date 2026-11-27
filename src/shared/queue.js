@@ -83,12 +83,18 @@ export function takeNext(queue) {
  * hidden copy has already finished) it can feed the AI and the next song starts with no countdown.
  */
 export const STANDBY_LEAD_SEC = 90;
+/**
+ * …and it loads once this one has played this long (s), so that skipping to it mid-song doesn't
+ * wait for YouTube to load it and play its ad either (not at once: the current song's own start,
+ * and its AI warming up, come first).
+ */
+export const STANDBY_AFTER_SEC = 10;
 
 /** Whether to load the next song's hidden copy now. */
 export function wantStandby({ nextId, currentId, aiRunning, t, duration }) {
   if (!nextId || nextId === currentId || !aiRunning) return false;
   if (!Number.isFinite(duration) || duration <= 0) return false; // live streams never end
-  return duration - t <= STANDBY_LEAD_SEC;
+  return t >= STANDBY_AFTER_SEC || duration - t <= STANDBY_LEAD_SEC;
 }
 
 const REWIND_SLACK = 0.3; // s: "at the start"

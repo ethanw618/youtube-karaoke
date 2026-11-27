@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeQueue, addSong, removeSong, moveSong, takeNext, isQueued, isVideoId, wantStandby, standbyStep,
-  MAX_QUEUE, STANDBY_LEAD_SEC,
+  MAX_QUEUE, STANDBY_LEAD_SEC, STANDBY_AFTER_SEC,
 } from '../src/shared/queue.js';
 
 const A = { id: 'aaaaaaaaaaa', title: 'Made-up Song A' };
@@ -68,10 +68,11 @@ test('takeNext', () => {
   assert.deepEqual(takeNext([]), { next: null, rest: [] });
 });
 
-test('wantStandby: only in the last STANDBY_LEAD_SEC of a song with the AI running', () => {
+test('wantStandby: once the song has played a little (or in its last STANDBY_LEAD_SEC), AI running', () => {
   const base = { nextId: B.id, currentId: A.id, aiRunning: true, duration: 240 };
-  assert.equal(wantStandby({ ...base, t: 240 - STANDBY_LEAD_SEC - 1 }), false);
-  assert.equal(wantStandby({ ...base, t: 240 - STANDBY_LEAD_SEC + 1 }), true);
+  assert.equal(wantStandby({ ...base, t: STANDBY_AFTER_SEC - 1 }), false);
+  assert.equal(wantStandby({ ...base, t: STANDBY_AFTER_SEC + 1 }), true);
+  assert.equal(wantStandby({ ...base, t: 5, duration: 60 }), true); // a short song: near its end already
   assert.equal(wantStandby({ ...base, t: 239, aiRunning: false }), false);
   assert.equal(wantStandby({ ...base, t: 239, nextId: null }), false);
   assert.equal(wantStandby({ ...base, t: 239, nextId: A.id }), false); // the same video again

@@ -46,7 +46,9 @@ export const AUTO_OFFSET_SET = 'offset:auto'; // { videoId, autoOffset, by: 'ai'
 export const QUEUE_PLAY = 'queue:play'; // { videoId, full? } → true if started
 // the phone queue (party/server.mjs on this computer): the queue and song on screen out, the
 // phones' requests in → { ok: true, joinUrl, ops } or { ok: false } when it isn't running
-export const PARTY_SYNC = 'party:sync'; // { queue, now, shuffle }
+// a queued song's lyrics looked up ahead, into the service worker's cache → true if done
+export const LYRICS_WARM = 'lyrics:warm'; // { videoId, title }
+export const PARTY_SYNC = 'party:sync'; // { queue, now, shuffle, paused }
 
 // service worker → content script: is a (live) content script in this tab?
 export const PING = 'kk:ping'; // {} → true
