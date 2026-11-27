@@ -114,3 +114,13 @@ test("a line the AI timed near loudness's shift gives the exact shift at once", 
   // far apart, neither moves the lyrics (as before)
   assert.deepEqual(syncEstimate({ state: 'tentative', offset: 60 }, ai), { state: 'listening', offset: null });
 });
+
+test('a confident loudness lock shows the lyrics before the AI has timed a line', () => {
+  const sure = { state: 'locked', offset: 0.46, confidence: 0.63 };
+  assert.deepEqual(syncEstimate(sure, { aiOn: true, aiShift: null, aiHeardSec: 12, aiTimed: 0 }), sure);
+  // a weaker one waits for the AI, as before
+  const weak = { state: 'locked', offset: -20.8, confidence: 0.34 };
+  assert.deepEqual(syncEstimate(weak, { aiOn: true, aiShift: null, aiHeardSec: 12, aiTimed: 0 }), { ...weak, state: 'listening', offset: null });
+  // once the AI has timed a line, a lock waits for it again (its timed lines decide)
+  assert.equal(syncEstimate(sure, { aiOn: true, aiShift: null, aiHeardSec: 12, aiTimed: 1, aiLastShift: 9 }).offset, null);
+});

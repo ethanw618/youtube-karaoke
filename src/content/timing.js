@@ -10,6 +10,10 @@ export function lyricTime(videoT, autoOffset, manualOffset) {
 export const AI_FALLBACK_SEC = 30;
 // s: a loudness lock this far from the AI's latest timed line doesn't move the lyrics
 export const AI_DISAGREE_SEC = 4;
+// a loudness lock this confident shows the lyrics before the AI has timed a line (What You Won't
+// Do for Love: locked at +0.46, 0.63; the AI never timed the first line, and the lyrics waited
+// for its second, 1.5 s into the first); the wrong locks seen scored lower (Not Like Us: 0.34)
+export const LOUD_SURE = 0.5;
 // s: how far the song may sit outside "starts with the video, any extra length is intro"
 export const SHIFT_SLACK_SEC = 15;
 
@@ -42,7 +46,9 @@ export function plausibleShifts(videoDur, trackDur) {
  */
 export function syncEstimate(r, { aiOn, aiShift, aiHeardSec, aiTimed, aiLastShift = null }) {
   if (aiOn && aiShift !== null) return { ...r, state: 'locked', offset: Math.round(aiShift * 100) / 100 };
-  if (aiOn && aiHeardSec < AI_FALLBACK_SEC) return { ...r, state: 'listening', offset: null };
+  if (aiOn && aiHeardSec < AI_FALLBACK_SEC && !(aiTimed === 0 && r.state === 'locked' && r.confidence >= LOUD_SURE)) {
+    return { ...r, state: 'listening', offset: null };
+  }
   // a line the AI timed close to where loudness put the song: the two agree, and the AI's is exact
   // (Good-bye Baby: loudness locked 2.8 s early on singing the lyrics leave out; the AI's first line
   // had the shift right 6 s before a second line agreed with it)
