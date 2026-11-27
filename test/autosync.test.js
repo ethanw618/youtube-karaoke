@@ -381,3 +381,12 @@ test('a sung intro the lyrics leave out: two anchors still lock it', () => {
   for (const r of res) assert.ok(r.offset === null || Math.abs(r.offset) <= 1, `${r.state} at ${r.offset} by ${r.t}s`);
   assert.equal(res.at(-1).state, 'locked');
 });
+
+test('after a jump back in the video, the lock holds on what is heard there', () => {
+  const lines = fixtureLines();
+  const sync = new AutoSync(lines);
+  feed(sync, lines, () => 12.4, 0, lines[0].start + 12.4 + 90);
+  assert.equal(sync.estimate().state, 'locked');
+  const res = feed(sync, lines, () => 12.4, 20, 60); // jumped back to 20 s
+  for (const r of res) assert.ok(r.state === 'locked' && Math.abs(r.offset - 12.4) <= 0.3, `${r.state} ${r.offset}`);
+});

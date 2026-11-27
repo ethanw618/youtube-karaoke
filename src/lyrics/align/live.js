@@ -132,6 +132,9 @@ export class LiveTiming {
     this.appendLines(lines);
     this.frames = new Map(); // frame index (video time / FRAME) → quantized row (q = −logp × 10)
     this.kMax = -Infinity;
+    // where the newest emissions are: each run aligns the 20 s up to here (after a jump back in the
+    // video, the singing now heard, not the farthest point heard before it)
+    this.kAt = -Infinity;
     this.V = 0;
     /** @type {Map<number, { start: number, end: number, words: Array<{ start, end, from, to }>, logp: number }>} video time */
     this.timed = new Map();
@@ -154,9 +157,10 @@ export class LiveTiming {
       this.frames.set(k, Uint8Array.from(data.slice(i * V, (i + 1) * V)));
       if (k > this.kMax) this.kMax = k;
     }
+    if (T > 0) this.kAt = Math.round((t0 + (T - 1) * frameSec) / FRAME);
     if (this.frames.size > (KEEP / FRAME) * 1.2) {
-      const minK = this.kMax - KEEP / FRAME;
-      for (const k of this.frames.keys()) if (k < minK) this.frames.delete(k);
+      // keep what's around where we are, on both sides (a jump back leaves the later part ahead)
+      for (const k of this.frames.keys()) if (Math.abs(k - this.kAt) > KEEP / FRAME) this.frames.delete(k);
     }
   }
 
@@ -237,8 +241,8 @@ export class LiveTiming {
    */
   run({ hintD = null, range = null } = {}) {
     const V = this.V;
-    if (!Number.isFinite(this.kMax) || !V) return [];
-    const kTo = this.kMax, kFrom = kTo - Math.round(WINDOW / FRAME) + 1, T = kTo - kFrom + 1;
+    if (!Number.isFinite(this.kAt) || !V) return [];
+    const kTo = this.kAt, kFrom = kTo - Math.round(WINDOW / FRAME) + 1, T = kTo - kFrom + 1;
     const logp = new Float32Array(T * V);
     let present = 0;
     for (let i = 0; i < T; i++) {

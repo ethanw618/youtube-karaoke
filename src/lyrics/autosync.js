@@ -49,6 +49,9 @@ export class AutoSync {
     }
     this.frames = new Map(); // grid index → loudness
     this.kMax = -Infinity;
+    // where the newest frames heard are: what "the latest 60 s" means (after a jump back in the
+    // video, not the farthest point heard before it)
+    this.kAt = -Infinity;
     this.kMin = Infinity;
     this.state = 'listening';
     this.offset = null;
@@ -83,13 +86,16 @@ export class AutoSync {
 
   /** @param {Array<{ t: number, v: number }>} frames t in video seconds */
   add(frames) {
+    let last = -Infinity;
     for (const { t, v } of frames) {
       if (!Number.isFinite(t) || !Number.isFinite(v)) continue;
       const k = Math.round(t * STEP);
       this.frames.set(k, Math.max(v, this.frames.get(k) ?? 0));
       if (k > this.kMax) this.kMax = k;
       if (k < this.kMin) this.kMin = k;
+      if (k > last) last = k;
     }
+    if (Number.isFinite(last)) this.kAt = last;
   }
 
   #threshold() {
@@ -119,15 +125,15 @@ export class AutoSync {
   }
 
   /**
-   * Correlation of "singing heard" with "lyric line showing" for every shift, over frames newer
-   * than minK. `second` is the best *separate* peak (a real dip between it and the best one):
+   * Correlation of "singing heard" with "lyric line showing" for every shift, over frames after
+   * minK, up to where the newest ones are (kAt). `second` is the best *separate* peak (a real dip between it and the best one):
    * the main peak's own slopes (shifts slightly off, still overlapping most of each line) don't
    * count against it.
    */
   #score(minK, thr, range = null) {
     const ts = [], vv = [];
     for (const [k, v] of this.frames) {
-      if (k > minK) { ts.push(k); vv.push(v > thr ? 1 : 0); }
+      if (k > minK && k <= this.kAt) { ts.push(k); vv.push(v > thr ? 1 : 0); }
     }
     const n = ts.length;
     const sumV = vv.reduce((a, b) => a + b, 0);
@@ -225,7 +231,7 @@ export class AutoSync {
       if (this.region !== null && Math.abs(this.offset - this.region) > REGION) this.offset = this.region;
       const inRegion = this.region !== null
         ? { from: this.region - REGION - REGION_SLACK, to: this.region + REGION + REGION_SLACK, rivalsInRange: true } : null;
-      const all = this.#score(this.kMax - GLOBAL_WINDOW, thr, inRegion);
+      const all = this.#score(this.kAt - GLOBAL_WINDOW, thr, inRegion);
       this.confidence = Math.max(0, all.best);
       const trusted = this.region === null || all.prominence >= PROMINENCE;
       if (confident(all) && trusted && (this.hasBreaks || this.region !== null)) {
@@ -248,7 +254,7 @@ export class AutoSync {
     // beat the current one clearly (by the lock margin), twice in a row; other peaks don't matter.
     // The region is a prior, not a wall: loudness may still follow an edit, but leaving the
     // region takes more wins in a row.
-    const recent = this.#score(this.kMax - WINDOW, thr, { from: this.offset - MAX_EDIT, to: this.offset + MAX_EDIT });
+    const recent = this.#score(this.kAt - WINDOW, thr, { from: this.offset - MAX_EDIT, to: this.offset + MAX_EDIT });
     this.confidence = Math.max(0, recent.best);
     if (recent.voiced < MIN_VOICED || recent.best < LOCK_SCORE) return this.#result();
     const near = Math.abs(recent.bestD - this.offset) <= SAME;

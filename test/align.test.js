@@ -952,3 +952,18 @@ test("transcribed lines are timed only within the stretch each was heard in, how
   assert.equal(inPlace.timed.has(1), false);
   assert.equal(inPlace.tried.get(1)?.reason, 'far');
 });
+
+test('after a jump back in the video, the newly heard singing is aligned, not the farthest point heard', () => {
+  // made-up lines, sung at their lyric times (shift 0)
+  const song = Array.from({ length: 8 }, (_, i) => ({
+    start: 4 + i * 8, end: 10 + i * 8, text: ['Hold my hand and sing with me', 'Under lanterns burning low'][i % 2] + ` ${'abcdefgh'[i]}`,
+  }));
+  const live = new LiveTiming(song);
+  live.shifts = [0, 0, 0];
+  feed(live, song, 0, 40, 64); // played to 64 s
+  live.run();
+  assert.ok(!live.timed.has(1)); // lines 1 (12–18 s) not heard yet
+  feed(live, song, 0, 6, 26); // jumped back to 6 s
+  live.run();
+  assert.ok(Math.abs(live.timed.get(1)?.start - 12) < 0.5, String(live.timed.get(1)?.start));
+});
