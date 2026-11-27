@@ -6,11 +6,15 @@ import { isVideoId } from '../shared/queue.js';
 const SCAN_MS = 1000; // YouTube adds sidebar videos as you scroll, and reuses their elements
 const ITEMS = '#related yt-lockup-view-model, #secondary yt-lockup-view-model, #related ytd-compact-video-renderer, #secondary ytd-compact-video-renderer';
 
-/** The video a sidebar link plays, or null for a playlist or mix (it has a list). */
+// a playlist or mix shows a stack of thumbnails (a music video's link has a list too: the radio
+// YouTube starts from it, "&list=RD…&start_radio=1")
+const COLLECTION = 'yt-collection-thumbnail-view-model, yt-collections-stack, ytd-playlist-thumbnail';
+
+/** The video a sidebar link plays, or null if it's not a watch link. */
 export function sidebarVideoId(href) {
   let u;
   try { u = new URL(href, 'https://www.youtube.com'); } catch { return null; }
-  if (u.pathname !== '/watch' || u.searchParams.has('list')) return null;
+  if (u.pathname !== '/watch') return null;
   const id = u.searchParams.get('v');
   return isVideoId(id) ? id : null;
 }
@@ -34,7 +38,7 @@ export class QueueThumbs {
       const link = item.querySelector('a.ytLockupViewModelContentImage, a#thumbnail');
       const thumb = item.querySelector('yt-thumbnail-view-model') || link;
       let b = item.querySelector('.kk-thumb-queue');
-      const id = link && sidebarVideoId(link.getAttribute('href') || '');
+      const id = link && !item.querySelector(COLLECTION) && sidebarVideoId(link.getAttribute('href') || '');
       if (!id || !thumb) { b?.remove(); continue; }
       if (!b || b.parentElement !== thumb) { b?.remove(); b = this.#button(); thumb.appendChild(b); }
       const title = item.querySelector('h3')?.getAttribute('title') || item.querySelector('h3, #video-title')?.textContent.trim() || '';

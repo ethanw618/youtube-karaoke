@@ -89,11 +89,11 @@ test('standbyStep: waits through loading and ads, then holds paused at the start
   assert.deepEqual(standbyStep(v({ duration: NaN })), { ready: false, action: null });
 });
 
-test('sidebar links: a video is queueable, a playlist or mix is not', async () => {
+test('sidebar links: the video each plays (a music video links with its radio list)', async () => {
   const { sidebarVideoId } = await import('../src/content/queue-thumbs.js');
   assert.equal(sidebarVideoId('/watch?v=abcdefghijk'), 'abcdefghijk');
   assert.equal(sidebarVideoId('/watch?v=abcdefghijk&pp=xyz'), 'abcdefghijk');
-  assert.equal(sidebarVideoId('/watch?v=abcdefghijk&list=RDabc&start_radio=1'), null);
+  assert.equal(sidebarVideoId('/watch?v=abcdefghijk&list=RDabcdefghijk&start_radio=1'), 'abcdefghijk');
   assert.equal(sidebarVideoId('/shorts/abcdefghijk'), null);
   assert.equal(sidebarVideoId('/watch?v=short'), null);
 });

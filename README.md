@@ -36,7 +36,7 @@ away from the speakers to avoid howling.
   next songs in another tab while you sing in the karaoke tab.
 - Each video in the sidebar has a **+ Karaoke queue** button in its thumbnail's corner. Click it
   to queue that video without leaving the page. Queued videos show **✓ In karaoke queue**, and
-  clicking it takes them out. Playlists and mixes have no button.
+  clicking it takes them out. Playlists and mixes (a stack of thumbnails) have no button.
 - The Karaoke panel lists the queue under **Up next**. Use ↑ ↓ to reorder and ✕ to remove a song.
   **Next song ▶** skips to the next song now.
 - When a song ends, the next one starts by itself. In AI mode it starts without the countdown:
