@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickResult } from '../src/lyrics/pick.js';
+import { pickResult, nameInTitle } from '../src/lyrics/pick.js';
 import { searchLrclib, getLrclib } from '../src/lyrics/lrclib.js';
 
 const track = (id, duration, synced = true) =>
@@ -66,4 +66,26 @@ test('does not trade a much better duration for word timing', () => {
   const plain = { ...track(1, 250), hasWordSync: false };
   const worded = { ...track(2, 230), hasWordSync: true };
   assert.equal(pickResult([plain, worded], 251).result.id, 1);
+});
+
+test("a song the video's title names beats one closer to the video's length (an album named after it)", () => {
+  // made-up: the album "Hey!" holds "Hey!" (189 s) and "Other Song" (210 s); the video is 214 s
+  const named = (id, trackName, duration) => ({ ...track(id, duration), trackName });
+  const results = [named(1, 'Other Song (Remix)', 210), named(2, 'Hey!', 189), named(3, 'Hey! (Japanese Ver.)', 190)];
+  // "Hey!" itself, not its Japanese version, though that's a second closer
+  assert.equal(pickResult(results, 214, { title: "Some Group 그룹 'Hey!' MV" }).result.id, 2);
+  assert.equal(pickResult(results, 214).result.id, 1); // without the title: by length, as before
+  // the longest name the title holds wins ("Love Poem" over "Love")
+  const love = [named(4, 'Love', 200), named(5, 'Love Poem', 250)];
+  assert.equal(pickResult(love, 210, { title: 'Singer - Love Poem (Official MV)' }).result.id, 5);
+  // a title naming none of them: by length, as before
+  assert.equal(pickResult(results, 214, { title: 'Something else entirely' }).result.id, 1);
+});
+
+test('a song name is found in a title as whole words, brackets aside', () => {
+  assert.ok(nameInTitle('Hey!', "Some Group 'Hey!' MV") > 0);
+  assert.ok(nameInTitle('Hey (feat. Someone)', 'Group - HEY [MV]') > 0);
+  assert.equal(nameInTitle('He', 'Group - Hey [MV]'), 0); // part of a word
+  assert.equal(nameInTitle('Other Song', "Some Group 'Hey!' MV"), 0);
+  assert.equal(nameInTitle('(Intro)', 'anything'), 0);
 });

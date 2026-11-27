@@ -341,7 +341,7 @@ const HANDLERS = {
       // the video's length wins, else the closest one found
       let picked = { result: null, mayNotMatch: false };
       for (const q of autoQueries(title)) {
-        const p = pickResult(await searchLrclib(q), duration);
+        const p = pickResult(await searchLrclib(q), duration, { title });
         if (p.result && !p.mayNotMatch) { picked = p; break; }
         if (p.result && !picked.result) picked = p;
       }
