@@ -1,0 +1,188 @@
+/* Karaoke overlay and panel, injected into YouTube's #movie_player. All classes are prefixed kk-. */
+
+.kk-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  overflow: hidden;
+  --kk-size: 40px;
+  --kk-unsung: #ffffff;
+  --kk-unsung-stroke: #10233f;
+  --kk-sung: #2f8fff;
+  --kk-sung-stroke: #ffffff;
+  --kk-backing-sung: #46d9ff; /* bracketed parts (backing vocals): light blue, apart from every singer's colour */
+}
+
+.kk-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22%;
+  background: rgba(0, 0, 0, 0.85);
+  display: none;
+}
+.kk-band.kk-on { display: block; }
+
+.kk-line {
+  position: absolute;
+  white-space: nowrap;
+  font-family: "PingFang HK", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  paint-order: stroke fill;
+}
+.kk-upper { left: 6%; bottom: 17%; }
+.kk-lower { right: 6%; bottom: 5%; }
+/* both singing different words at once: the two parts centred, one above the other */
+.kk-pair.kk-upper, .kk-pair.kk-lower { left: 50%; right: auto; transform: translateX(-50%); }
+
+.kk-text { position: relative; display: inline-block; }
+/* "男：" before a line where the singer changes, in the singer's colour */
+.kk-label:empty { display: none; }
+.kk-label {
+  color: var(--kk-sung);
+  -webkit-text-stroke: 0.16em var(--kk-sung-stroke);
+  paint-order: stroke fill;
+  margin-right: 0.25em;
+}
+
+.kk-base {
+  color: var(--kk-unsung);
+  -webkit-text-stroke: 0.16em var(--kk-unsung-stroke);
+  paint-order: stroke fill;
+}
+.kk-sung {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--kk-sung);
+  -webkit-text-stroke: 0.16em var(--kk-sung-stroke);
+  paint-order: stroke fill;
+  clip-path: inset(0 100% 0 0);
+}
+
+.kk-sung .kk-bk { color: var(--kk-backing-sung); }
+/* duets, Hong Kong KTV style (十分愛's KTV video): his lines blue, hers red, together green;
+   from marks in the lyrics (lyrics/singers.js) or told apart by pitch (lyrics/voices.js) */
+.kk-s-male, .kk-s-voice1, .kk-s-low { --kk-sung: #2f8fff; }
+.kk-s-female, .kk-s-voice2, .kk-s-high { --kk-sung: #ff3b3b; }
+.kk-s-both { --kk-sung: #2fcf5f; }
+
+.kk-dots {
+  position: absolute;
+  left: 6%;
+  bottom: calc(17% + var(--kk-size) * 1.5);
+  display: flex;
+  gap: calc(var(--kk-size) * 0.2);
+}
+.kk-dot {
+  width: calc(var(--kk-size) * 0.32);
+  height: calc(var(--kk-size) * 0.32);
+  border-radius: 50%;
+  background: var(--kk-sung);
+  border: calc(var(--kk-size) * 0.06) solid #ffffff;
+}
+
+/* Control panel */
+.kk-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 80;
+  width: 260px;
+  max-height: 58%; /* stays above the lower lyric line */
+  overflow-y: auto;
+  pointer-events: auto;
+  background: rgba(16, 20, 28, 0.88);
+  color: #eef0f4;
+  border-radius: 10px;
+  font: 13px/1.5 system-ui, -apple-system, "PingFang HK", sans-serif;
+  padding: 8px 12px 10px;
+  box-sizing: border-box;
+}
+.kk-panel.kk-collapsed { width: auto; padding-bottom: 8px; }
+.kk-panel.kk-collapsed .kk-body { display: none; }
+.kk-panel button, .kk-panel input { font: inherit; }
+.kk-panel button {
+  background: #2a3140;
+  color: #eef0f4;
+  border: 1px solid #3a4255;
+  border-radius: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+.kk-panel button:hover { background: #343c4e; }
+.kk-toggle { font-weight: 600 !important; width: 100%; text-align: left; }
+.kk-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.kk-body label, .kk-group { display: flex; flex-direction: column; gap: 2px; }
+.kk-body label.kk-row, .kk-row { flex-direction: row; align-items: center; gap: 6px; }
+.kk-body input[type="range"] { width: 100%; accent-color: #2f8fff; }
+.kk-body output { color: #a3a9b6; }
+.kk-search input {
+  flex: 1;
+  min-width: 0;
+  background: #0f1219;
+  color: #eef0f4;
+  border: 1px solid #3a4255;
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.kk-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.kk-results button { width: 100%; text-align: left; white-space: normal; }
+.kk-track { color: #a3a9b6; }
+.kk-status { white-space: pre-line; color: #ffcf6b; }
+.kk-status:empty, .kk-track:empty, .kk-results:empty, .kk-transcribe-note:empty { display: none; }
+.kk-panel [hidden] { display: none !important; }
+.kk-transcribe { display: flex; flex-direction: column; gap: 4px; }
+.kk-transcribe-note { color: #ffcf6b; }
+
+/* Hidden look-ahead player: must stay rendered (not display:none) so Chrome keeps it playing. */
+.kk-hidden-player {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  z-index: -1;
+}
+
+/* "Getting the backing track ready… N" */
+.kk-countdown {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  transform: translate(-50%, -50%);
+  display: none;
+  padding: 0.5em 1em;
+  border-radius: 10px;
+  background: rgba(16, 20, 28, 0.8);
+  color: #ffffff;
+  font: 600 calc(var(--kk-size) * 0.6) / 1.4 system-ui, -apple-system, "PingFang HK", sans-serif;
+  white-space: nowrap;
+}
+.kk-countdown.kk-on { display: block; }
+.kk-panel select {
+  background: #0f1219;
+  color: #eef0f4;
+  border: 1px solid #3a4255;
+  border-radius: 6px;
+  padding: 2px 6px;
+  font: inherit;
+}
+.kk-engine-status, .kk-autosync-status { color: #a3a9b6; }
+.kk-engine-status:empty, .kk-autosync-status:empty { display: none; }
+
+.kk-engine-detail { color: #7d8496; font-size: 11px; word-break: break-word; user-select: text; }
+.kk-engine-detail:empty { display: none; }
+.kk-mic-delay { color: #a3a9b6; }
+.kk-mic-delay:empty { display: none; }
+.kk-report-note { color: #a3a9b6; font-size: 12px; }
+.kk-report-text { width: 100%; height: 80px; font: 11px/1.3 ui-monospace, monospace; background: #0f1219; color: #eef0f4; border: 1px solid #3a4255; border-radius: 6px; }
+.kk-asr-status, .kk-aitiming-status { color: #a3a9b6; }
+.kk-asr-status:empty, .kk-aitiming-status:empty { display: none; }

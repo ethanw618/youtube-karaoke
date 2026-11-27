@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Live timing check</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #0f1219; color: #eef0f4; font: 14px/1.6 system-ui, sans-serif; }
+    pre { background: #181c26; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1 style="font-size:20px">Live lyrics timing: end-to-end check</h1>
+  <p>Separation chunk by chunk (as in the extension) → <code>src/audio/aligner-worker.js</code> →
+     <code>LiveTiming</code> run every 2 s of simulated playback. Needs <code>dev/make-test-lines.sh</code>.</p>
+  <button id="run">Run</button>
+  <pre id="log">Ready.</pre>
+  <script type="module" src="live-timing-check.js"></script>
+</body>
+</html>

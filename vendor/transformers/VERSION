@@ -1,0 +1,2 @@
+transformers.js 4.3.2 (npm @huggingface/transformers) — transformers.min.js
+onnxruntime-web 1.31.0-dev.20260914-8d85527a0 — ort-wasm-simd-threaded.asyncify.{mjs,wasm} (the runtime build transformers.js 4.3.2 depends on)

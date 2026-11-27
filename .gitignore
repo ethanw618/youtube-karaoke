@@ -1,0 +1,6 @@
+.DS_Store
+.superpowers/
+dev/test-voice.wav
+dev/asr-lines/
+dev/asr-words/
+dev/media/

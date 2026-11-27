@@ -1,0 +1,260 @@
+// Service worker: turns karaoke on/off per tab, manages the offscreen audio document,
+// relays messages, and looks up lyrics on LRCLIB.
+
+import * as M from '../shared/messages.js';
+import { migrateMicParams } from '../audio/mic.js';
+import { DEFAULT_ENGINE } from '../audio/engines/registry.js';
+import { searchLrclib, getLrclib } from '../lyrics/lrclib.js';
+import { pickResult } from '../lyrics/pick.js';
+import { searchLoose, autoQueries } from '../lyrics/search.js';
+import { applyAutoOffset, applyManualOffset } from '../shared/offset-rules.js';
+
+const OFFSCREEN_URL = 'src/offscreen/offscreen.html';
+const SETUP_URL = 'src/setup/setup.html';
+const YT_RE = /^https:\/\/www\.youtube\.com\//;
+
+// The service worker can be stopped at any time, so session state lives in storage.session.
+async function getSession() {
+  const { karaokeTabId = null, status = null, setupOpened = false } =
+    await chrome.storage.session.get(['karaokeTabId', 'status', 'setupOpened']);
+  return { karaokeTabId, status, setupOpened };
+}
+const setSession = (patch) => chrome.storage.session.set(patch);
+
+async function getParams() {
+  const { params } = await chrome.storage.local.get('params');
+  return { ...M.DEFAULT_PARAMS, ...migrateMicParams(params) };
+}
+
+function sendToTab(tabId, msg) {
+  return chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+}
+
+function toOffscreen(msg) {
+  return chrome.runtime.sendMessage({ target: 'offscreen', ...msg }).catch(() => {});
+}
+
+async function ensureOffscreen() {
+  if (await chrome.offscreen.hasDocument()) return;
+  await chrome.offscreen.createDocument({
+    url: OFFSCREEN_URL,
+    reasons: ['USER_MEDIA'],
+    justification: 'Plays the karaoke mix: tab audio with vocals removed, plus the microphone.',
+  });
+}
+
+async function closeOffscreen() {
+  if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument();
+}
+
+function flashBadge(tabId, text) {
+  chrome.action.setBadgeText({ tabId, text });
+  setTimeout(() => chrome.action.setBadgeText({ tabId, text: '' }), 2000);
+}
+
+chrome.action.onClicked.addListener(async (tab) => {
+  if (!tab.url || !YT_RE.test(tab.url)) { flashBadge(tab.id, '?'); return; }
+  const { karaokeTabId } = await getSession();
+  if (karaokeTabId === tab.id) { await stopKaraoke(); return; }
+
+  let streamId;
+  try {
+    streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
+  } catch (err) {
+    console.error('karaoke: tab capture failed', err);
+    flashBadge(tab.id, 'ERR');
+    return;
+  }
+  if (karaokeTabId !== null) await stopKaraoke();
+  await ensureContentScript(tab.id);
+  await startKaraoke(tab.id, streamId);
+});
+
+// Tabs opened before the extension was installed or reloaded have no (live) content script,
+// which would leave audio running with no overlay or panel. Inject one if needed.
+async function ensureContentScript(tabId) {
+  const alive = await chrome.tabs.sendMessage(tabId, { type: M.PING }).catch(() => false);
+  if (alive) return;
+  await chrome.scripting.insertCSS({ target: { tabId }, files: ['src/content/overlay.css'] });
+  await chrome.scripting.executeScript({ target: { tabId }, files: ['src/content/loader.js'] });
+}
+
+async function startKaraoke(tabId, streamId) {
+  await setSession({ karaokeTabId: tabId, status: null });
+  await ensureOffscreen();
+  const params = await getParams();
+  const { devEngine } = await chrome.storage.local.get('devEngine');
+  // devEngine (dev override) wins; otherwise the AI loads in the background if params.engine is 'ai'
+  await toOffscreen({ type: M.OFFSCREEN_START, streamId, engineId: devEngine || params.engine || DEFAULT_ENGINE, params });
+  chrome.action.setBadgeText({ tabId, text: 'ON' });
+  await sendToTab(tabId, { type: M.KARAOKE_STATE, on: true });
+}
+
+async function stopKaraoke() {
+  const { karaokeTabId } = await getSession();
+  await setSession({ karaokeTabId: null, status: null });
+  await toOffscreen({ type: M.OFFSCREEN_STOP });
+  await closeOffscreen();
+  if (karaokeTabId !== null) {
+    chrome.action.setBadgeText({ tabId: karaokeTabId, text: '' }).catch(() => {});
+    await sendToTab(karaokeTabId, { type: M.KARAOKE_STATE, on: false });
+  }
+}
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  if ((await getSession()).karaokeTabId === tabId) await stopKaraoke();
+});
+
+// A full navigation (reload, leaving YouTube) in the karaoke tab turns karaoke off.
+// YouTube's in-page navigation between videos doesn't commit a new document, so it keeps going.
+chrome.webNavigation.onCommitted.addListener(async (d) => {
+  if (d.frameId === 0 && (await getSession()).karaokeTabId === d.tabId) await stopKaraoke();
+});
+// Prerendered navigations can activate without a main-frame commit, so also watch the URL.
+chrome.tabs.onUpdated.addListener(async (tabId, change) => {
+  if (change.url && !YT_RE.test(change.url) && (await getSession()).karaokeTabId === tabId) await stopKaraoke();
+});
+
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'install') chrome.tabs.create({ url: SETUP_URL });
+});
+
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  const handler = HANDLERS[msg.type];
+  if (!handler || msg.target === 'offscreen') return false;
+  Promise.resolve(handler(msg, sender)).then(sendResponse, (err) => {
+    console.error('karaoke:', msg.type, err);
+    sendResponse(null);
+  });
+  return true;
+});
+
+const brief = (t) => ({
+  id: t.id, trackName: t.trackName, artistName: t.artistName, duration: t.duration, hasWordSync: !!t.hasWordSync,
+});
+
+const HANDLERS = {
+  async [M.OFFSCREEN_STATUS](msg) {
+    const { karaokeTabId, setupOpened } = await getSession();
+    const { type: _type, ...status } = msg;
+    await setSession({ status });
+    if (msg.micError === 'denied' && !setupOpened) {
+      await setSession({ setupOpened: true });
+      chrome.tabs.create({ url: SETUP_URL });
+    }
+    if (karaokeTabId !== null) await sendToTab(karaokeTabId, { type: M.AUDIO_STATUS, ...status });
+    if (msg.error) {
+      // The offscreen page has already released the capture; turn karaoke off and say so on the icon.
+      console.error('karaoke: audio failed:', msg.error);
+      await stopKaraoke();
+      if (karaokeTabId !== null) flashBadge(karaokeTabId, 'ERR');
+    }
+  },
+
+  [M.OPEN_SETUP]() {
+    chrome.tabs.create({ url: SETUP_URL });
+  },
+
+  async [M.STATE_GET](_msg, sender) {
+    const { karaokeTabId, status } = await getSession();
+    return { on: sender.tab?.id === karaokeTabId, params: await getParams(), status };
+  },
+
+  async [M.PARAMS_SET](msg) {
+    const params = { ...(await getParams()), ...msg.params };
+    await chrome.storage.local.set({ params });
+    await toOffscreen({ type: M.OFFSCREEN_PARAMS, params });
+    return params;
+  },
+
+  async [M.PAGE_WATCH](msg, sender) {
+    if ((await getSession()).karaokeTabId !== sender.tab?.id) return;
+    await toOffscreen({ type: M.OFFSCREEN_PASSTHROUGH, on: !msg.isWatch });
+  },
+
+  async [M.LYRICS_AUTO]({ videoId, title, duration }) {
+    const key = `video:${videoId}`;
+    const saved = (await chrome.storage.local.get(key))[key] || {};
+    const offset = saved.offset || 0;
+    const autoOffset = typeof saved.autoOffset === 'number' ? saved.autoOffset : null;
+    const offsetBase = typeof saved.offsetBase === 'number' ? saved.offsetBase : null; // the shift it was made at
+    try {
+      if (saved.lyricsId) {
+        const track = await getLrclib(saved.lyricsId);
+        return { lrc: track.syncedLyrics, lyricsfile: track.lyricsfile || null, track: brief(track),
+          mayNotMatch: !!saved.mayNotMatch, offset, offsetBase, autoOffset };
+      }
+      // artist and song, then the other names the title gives in brackets (Korean MV titles:
+      // "아이유(IU) _ 밤편지(Through the Night)"), then the song alone; the first result that fits
+      // the video's length wins, else the closest one found
+      let picked = { result: null, mayNotMatch: false };
+      for (const q of autoQueries(title)) {
+        const p = pickResult(await searchLrclib(q), duration);
+        if (p.result && !p.mayNotMatch) { picked = p; break; }
+        if (p.result && !picked.result) picked = p;
+      }
+      if (!picked.result) return { lrc: null, track: null, mayNotMatch: false, offset, offsetBase, autoOffset };
+      await chrome.storage.local.set({
+        [key]: { ...saved, lyricsId: picked.result.id, mayNotMatch: picked.mayNotMatch, offset },
+      });
+      return { lrc: picked.result.syncedLyrics, lyricsfile: picked.result.lyricsfile || null,
+        track: brief(picked.result), mayNotMatch: picked.mayNotMatch, offset, offsetBase, autoOffset };
+    } catch (err) {
+      console.warn('karaoke: lyrics lookup failed', err);
+      return { lrc: null, track: null, mayNotMatch: false, offset, offsetBase, autoOffset, error: 'network' };
+    }
+  },
+
+  async [M.LYRICS_SEARCH]({ query }) {
+    // the typed text first, then looser forms of it (a pasted video title finds nothing as is)
+    return (await searchLoose(query, (q) => searchLrclib(q))).map(brief);
+  },
+
+  async [M.LYRICS_CHOOSE]({ videoId, id }) {
+    const key = `video:${videoId}`;
+    const saved = (await chrome.storage.local.get(key))[key] || {};
+    const track = await getLrclib(id);
+    await chrome.storage.local.set({ [key]: { ...saved, lyricsId: id, mayNotMatch: false } });
+    return { lrc: track.syncedLyrics, lyricsfile: track.lyricsfile || null, track: brief(track) };
+  },
+
+  async [M.AUDIO_CONTROL]({ op, value }, sender) {
+    if ((await getSession()).karaokeTabId !== sender.tab?.id) return;
+    await toOffscreen({ type: M.OFFSCREEN_CONTROL, op, value });
+  },
+
+  async [M.VOCAL_ACTIVITY](msg) {
+    const { karaokeTabId } = await getSession();
+    if (karaokeTabId !== null) await sendToTab(karaokeTabId, msg);
+  },
+
+  async [M.TRANSCRIPT](msg) {
+    const { karaokeTabId } = await getSession();
+    if (karaokeTabId !== null) await sendToTab(karaokeTabId, msg);
+  },
+
+  async [M.VOICE_PRINTS](msg) {
+    const { karaokeTabId } = await getSession();
+    if (karaokeTabId !== null) await sendToTab(karaokeTabId, msg);
+  },
+
+  async [M.EMISSIONS](msg) {
+    const { karaokeTabId } = await getSession();
+    if (karaokeTabId !== null) await sendToTab(karaokeTabId, msg);
+  },
+
+  // Auto-sync locked: store it, dropping a manual fine-tune that no longer applies (offset-rules.js).
+  async [M.AUTO_OFFSET_SET]({ videoId, autoOffset }) {
+    const key = `video:${videoId}`;
+    const saved = (await chrome.storage.local.get(key))[key] || {};
+    const next = applyAutoOffset(saved, autoOffset);
+    await chrome.storage.local.set({ [key]: next });
+    return { offset: next.offset || 0 };
+  },
+
+  async [M.OFFSET_SET]({ videoId, offset, base = null }) {
+    const key = `video:${videoId}`;
+    const saved = (await chrome.storage.local.get(key))[key] || {};
+    await chrome.storage.local.set({ [key]: applyManualOffset(saved, offset, base) });
+  },
+};

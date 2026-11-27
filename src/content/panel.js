@@ -1,0 +1,263 @@
+// Collapsible karaoke control panel in the top-right corner of the player.
+
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+
+export class Panel {
+  /**
+   * @param {HTMLElement} playerEl
+   * @param {{ onParams(p: object): void, onOffset(d: number|'reset'): void, onSearch(q: string): void,
+   *           onChoose(id: number): void, onBand(on: boolean): void, onOpenSetup(): void,
+   *           onEngine(engine: 'ai'|'classic'): void, onAutoSync(enabled: boolean): void,
+   *           onTranscription(on: boolean): void, onDismissMismatch(): void }} handlers
+   */
+  constructor(playerEl, handlers) {
+    this.h = handlers;
+    this.root = document.createElement('div');
+    this.root.className = 'kk-panel kk-collapsed'; // starts collapsed so it doesn't cover the lyrics
+    this.root.innerHTML = `
+      <button class="kk-toggle" type="button" aria-expanded="false">Karaoke</button>
+      <div class="kk-body">
+        <label class="kk-row">Vocal remover
+          <select class="kk-engine"><option value="ai">AI</option><option value="classic">Classic</option></select></label>
+        <div class="kk-engine-status"></div>
+        <div class="kk-engine-detail"></div>
+        <label>Singer's voice <output data-out="strength"></output>
+          <input type="range" min="0" max="100" step="1" data-param="strength" data-invert></label>
+        <label class="kk-row"><input type="checkbox" data-param="micOn"> Microphone on</label>
+        <div class="kk-mic-delay"></div>
+        <label>Mic volume <output data-out="micGain"></output>
+          <input type="range" min="0" max="200" step="1" data-param="micGain"></label>
+        <label>Reverb <output data-out="reverb"></output>
+          <input type="range" min="0" max="100" step="1" data-param="reverb"></label>
+        <label class="kk-row"><input type="checkbox" class="kk-autosync"> Auto-sync lyrics</label>
+        <div class="kk-autosync-status"></div>
+        <div class="kk-asr-status"></div>
+        <label class="kk-row"><input type="checkbox" class="kk-aitiming"> AI word timing (experimental)</label>
+        <div class="kk-aitiming-status"></div>
+        <div class="kk-row"><button type="button" class="kk-report">Copy sync report</button><span class="kk-report-note"></span></div>
+        <textarea class="kk-report-text" readonly hidden></textarea>
+        <div class="kk-group">Lyrics timing <output class="kk-offset"></output>
+          <div class="kk-row">
+            <button type="button" data-offset="-0.5">−0.5 s</button>
+            <button type="button" data-offset="0.5">+0.5 s</button>
+            <button type="button" data-offset="reset">Reset</button>
+          </div>
+        </div>
+        <label class="kk-row"><input type="checkbox" class="kk-band-toggle"> Hide lyrics printed in the video</label>
+        <div class="kk-track"></div>
+        <div class="kk-transcribe" hidden>
+          <div class="kk-transcribe-note"></div>
+          <div class="kk-row">
+            <button type="button" class="kk-use-transcription">Use transcription</button>
+            <button type="button" class="kk-no-transcription">No</button>
+            <button type="button" class="kk-back-lyrics">Back to lyrics</button>
+          </div>
+        </div>
+        <form class="kk-search kk-row"><input type="search" placeholder="Search lyrics: artist song"><button type="submit">Search</button></form>
+        <ul class="kk-results"></ul>
+        <div class="kk-status" role="status"></div>
+        <button type="button" class="kk-setup">Microphone setup</button>
+      </div>`;
+    playerEl.appendChild(this.root);
+    this.#wire();
+  }
+
+  #q(sel) { return this.root.querySelector(sel); }
+
+  #wire() {
+    // Keep clicks and keys inside the panel away from YouTube's player shortcuts.
+    for (const type of ['click', 'dblclick', 'mousedown', 'keydown', 'keyup', 'keypress', 'wheel']) {
+      this.root.addEventListener(type, (e) => e.stopPropagation());
+    }
+    const toggle = this.#q('.kk-toggle');
+    toggle.addEventListener('click', () => {
+      const open = this.root.classList.toggle('kk-collapsed') === false;
+      toggle.setAttribute('aria-expanded', String(open));
+    });
+    for (const input of this.root.querySelectorAll('[data-param]')) {
+      input.addEventListener(input.type === 'checkbox' ? 'change' : 'input', () => {
+        const key = input.dataset.param;
+        // data-invert: the slider shows 1 − the setting (the singer's voice = 1 − vocal removal)
+        const shown = Number(input.value) / 100;
+        const value = input.type === 'checkbox' ? input.checked : 'invert' in input.dataset ? 1 - shown : shown;
+        this.#showValue(key, shown);
+        this.h.onParams({ [key]: value });
+      });
+    }
+    for (const b of this.root.querySelectorAll('[data-offset]')) {
+      b.addEventListener('click', () => {
+        const v = b.dataset.offset;
+        this.h.onOffset(v === 'reset' ? 'reset' : Number(v));
+      });
+    }
+    this.#q('.kk-band-toggle').addEventListener('change', (e) => this.h.onBand(e.target.checked));
+    this.#q('.kk-setup').addEventListener('click', () => this.h.onOpenSetup());
+    this.#q('.kk-engine').addEventListener('change', (e) => this.h.onEngine(e.target.value));
+    this.#q('.kk-autosync').addEventListener('change', (e) => this.h.onAutoSync(e.target.checked));
+    this.#q('.kk-aitiming').addEventListener('change', (e) => this.h.onAiTiming(e.target.checked));
+    this.#q('.kk-report').addEventListener('click', () => this.h.onCopyReport());
+    this.#q('.kk-use-transcription').addEventListener('click', () => this.h.onTranscription?.(true));
+    this.#q('.kk-back-lyrics').addEventListener('click', () => this.h.onTranscription?.(false));
+    this.#q('.kk-no-transcription').addEventListener('click', () => this.h.onDismissMismatch?.());
+    this.#q('.kk-search').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = this.#q('.kk-search input').value.trim();
+      if (q) this.h.onSearch(q);
+    });
+  }
+
+  #showValue(key, value) {
+    const out = this.#q(`[data-out="${key}"]`);
+    if (out) out.textContent = `${Math.round(value * 100)}%`;
+  }
+
+  setParams(p) {
+    for (const input of this.root.querySelectorAll('[data-param]')) {
+      const key = input.dataset.param;
+      if (!(key in p)) continue;
+      if (input.type === 'checkbox') input.checked = !!p[key];
+      else {
+        const shown = 'invert' in input.dataset ? 1 - p[key] : p[key];
+        input.value = String(Math.round(shown * 100));
+        this.#showValue(key, shown);
+      }
+    }
+  }
+
+  setOffset(sec) {
+    const sign = sec > 0 ? '+' : sec < 0 ? '−' : '';
+    const hint = sec > 0 ? ' (later)' : sec < 0 ? ' (earlier)' : '';
+    this.#q('.kk-offset').textContent = `${sign}${Math.abs(sec).toFixed(1)} s${hint}`;
+  }
+
+  setReportNote(text) {
+    this.#q('.kk-report-note').textContent = text;
+  }
+
+  /** Clipboard unavailable: show the report so it can be selected and copied by hand. */
+  showReportText(text) {
+    const ta = this.#q('.kk-report-text');
+    ta.hidden = false;
+    ta.value = text;
+    ta.select();
+    this.setReportNote('Select all and copy, then paste it to Claude');
+  }
+
+  setSearchText(text) {
+    this.#q('.kk-search input').value = text;
+  }
+
+  setBand(on) {
+    this.#q('.kk-band-toggle').checked = on;
+  }
+
+  /** @param {{ choice: 'ai'|'classic', engine, engineState, progress, failReason, fallbackReason }} e */
+  setEngine({ choice, engine, engineState, progress, failReason, failDetail, fallbackReason }) {
+    this.#q('.kk-engine').value = choice;
+    let text = '';
+    if (choice === 'classic') text = 'Classic';
+    else if (failReason || fallbackReason) text = `AI unavailable: ${failReason || fallbackReason} — using Classic`;
+    else if (engineState === 'loading' && progress?.phase === 'download') {
+      text = `Downloading AI model ${Math.floor((progress.fraction || 0) * 100)}%`;
+    } else if (engineState === 'loading') text = 'Starting AI…';
+    else if (engineState === 'ready' && engine === 'ai') text = 'AI ready';
+    else if (engineState === 'ready') text = 'AI ready — starting…';
+    this.#q('.kk-engine-status').textContent = text;
+    // technical detail for troubleshooting (exact error and where WebGPU is visible)
+    this.#q('.kk-engine-detail').textContent = choice === 'ai' && failReason ? failDetail || '' : '';
+  }
+
+  /** Whisper status: download, ready (lines matched), or why it's unavailable. Hidden outside AI mode. */
+  setTranscription({ state, progress, failReason, matched, ai, heard = 0 }) {
+    let text = '';
+    if (state === 'failed') text = `Transcription unavailable: ${failReason} — syncing by loudness only`;
+    else if (!ai) text = '';
+    else if (state === 'loading' && progress) text = `Transcription: downloading model ${Math.floor(progress * 100)}%`;
+    else if (state === 'loading') text = 'Transcription: starting…';
+    else if (state === 'ready' && matched) text = `Transcription: matched ${matched} lyric lines`;
+    else if (state === 'ready' && heard) {
+      // working, just nothing recognisable yet (chants, ad-libs, mixed-language hooks)
+      text = `Transcription: ${heard} sung part${heard === 1 ? '' : 's'} heard, no lyric lines recognised yet`;
+    } else if (state === 'ready') text = 'Transcription: waiting for singing…';
+    this.#q('.kk-asr-status').textContent = text;
+  }
+
+  /** Lyrics timed from the singing (experimental): model download, lines timed, or why it's off. */
+  setAiTiming({ enabled, ai, state, progress, failReason, timed = 0, total = 0 }) {
+    this.#q('.kk-aitiming').checked = enabled;
+    let text = '';
+    if (!enabled) text = '';
+    else if (state === 'failed') text = `AI timing unavailable: ${failReason}`;
+    else if (!ai) text = 'AI timing needs AI mode';
+    else if (state === 'loading' && progress) text = `AI timing: downloading model ${Math.floor(progress * 100)}%`;
+    else if (state === 'loading') text = 'AI timing: starting…';
+    else if (state === 'ready' && timed) text = `AI timing: ${timed} of ${total} lines timed from the singing`;
+    else if (state === 'ready') text = 'AI timing: listening for the lyrics…';
+    this.#q('.kk-aitiming-status').textContent = text;
+  }
+
+  /** @param {{ enabled: boolean, aiActive: boolean, state: string|null, offset: number|null, heard?: number }} a */
+  setAutoSync({ enabled, aiActive, state, offset, heard = 0 }) {
+    this.#q('.kk-autosync').checked = enabled;
+    const fmt = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(1)} s`;
+    let text;
+    if (!enabled) text = 'Auto-sync: off';
+    else if (!aiActive) text = offset !== null ? `Auto-sync: saved ${fmt(offset)}` : 'Auto-sync needs AI mode';
+    else if (state === 'locked') text = `Auto-sync: locked ${fmt(offset)}`;
+    else if (state === 'tentative') text = `Auto-sync: first guess ${fmt(offset)}`;
+    // it analyses the song's own vocals (separated by the AI), not the microphone
+    else text = `Auto-sync: analysing the song's vocals… (${Math.round(heard)} s heard)`;
+    this.#q('.kk-autosync-status').textContent = text;
+  }
+
+  setStatus({ mono, micError, mayNotMatch, noLyrics, trackLabel, error, searching, micLatencyMs,
+    mismatch = false, transcribing = false, canGoBack = false, canTranscribe = false, hasLyrics = false,
+    aiDown = false, asrState = null, asrFailReason = null }) {
+    // lyrics from transcription: offered when the lyrics don't match, always available, and back
+    const offer = mismatch && !transcribing;
+    this.#q('.kk-transcribe').hidden = !canTranscribe;
+    this.#q('.kk-transcribe-note').textContent = offer ? "Lyrics don't seem to match — use transcription?"
+      : transcribing && aiDown ? "Transcription needs the AI vocal remover, which isn't running"
+      : transcribing && asrState === 'failed' ? `Transcription isn't available: ${asrFailReason || 'it failed to start'}` : '';
+    this.#q('.kk-use-transcription').hidden = transcribing;
+    this.#q('.kk-no-transcription').hidden = !offer;
+    this.#q('.kk-back-lyrics').hidden = !(transcribing && canGoBack);
+    this.#q('.kk-mic-delay').textContent = typeof micLatencyMs === 'number'
+      ? `Mic delay ≈ ${micLatencyMs} ms${micLatencyMs > 80 ? ' — wired headphones help' : ''}` : '';
+    this.#q('.kk-track').textContent = trackLabel ? `Lyrics: ${trackLabel}` : '';
+    const lines = [];
+    if (error) lines.push(`Audio couldn't start: ${error}`);
+    if (micError === 'denied') lines.push('Allow the mic: open Microphone setup below');
+    if (micError === 'unavailable') lines.push('No microphone found: connect one, then open Microphone setup');
+    if (mono) lines.push("This video is mono: the Classic remover can't take out its vocals (AI can)");
+    if (searching) lines.push('Looking for lyrics…');
+    if (noLyrics) lines.push('No lyrics found — try searching');
+    if (mayNotMatch) lines.push('Lyrics may not match this video');
+    this.#q('.kk-status').textContent = lines.join('\n');
+  }
+
+  /** @param {Array<{ id: number, trackName: string, artistName: string, duration: number }>|null} tracks */
+  showResults(tracks) {
+    const ul = this.#q('.kk-results');
+    if (!tracks) { ul.replaceChildren(); return; }
+    if (tracks.length === 0) {
+      const li = document.createElement('li');
+      li.textContent = 'No timed lyrics found';
+      ul.replaceChildren(li);
+      return;
+    }
+    ul.replaceChildren(...tracks.map((t) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = `${t.artistName} – ${t.trackName} (${fmtTime(t.duration)})${t.hasWordSync ? ' · word timing' : ''}`;
+      b.addEventListener('click', () => { this.h.onChoose(t.id); this.showResults(null); });
+      li.appendChild(b);
+      return li;
+    }));
+  }
+
+  destroy() {
+    this.root.remove();
+  }
+}

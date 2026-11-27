@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Lyrics timing spike</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #0f1219; color: #eef0f4; font: 14px/1.6 system-ui, sans-serif; }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    h2 { font-size: 16px; margin: 24px 0 8px; }
+    pre { background: #181c26; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+    button, select, textarea, input { font: inherit; }
+    button { padding: 6px 12px; margin-right: 8px; }
+    textarea { width: 100%; height: 140px; background: #181c26; color: #eef0f4; border: 1px solid #3a4255; border-radius: 6px; }
+    #karaoke { font: 700 28px/1.6 "PingFang HK", system-ui, sans-serif; min-height: 100px; }
+    #karaoke .sung { color: #2f8fff; }
+    #karaoke .line { opacity: 0.45; }
+    #karaoke .line.now { opacity: 1; }
+  </style>
+</head>
+<body>
+  <h1>Lyrics timing spike (MMS forced aligner)</h1>
+  <p>Times known lyric text against the voice: spoken test lines with known start times (make them with
+     <code>dev/make-test-lines.sh</code>), clean and through the AI vocal remover. Gap cost for sounds not in the lyrics: <code>?star=-2</code>. Model dtype:
+     <code>?dtype=fp16</code> (default <code>q4f16</code>).</p>
+  <button id="run">Run test lines</button><button id="runWords">Run word test</button>
+  <pre id="log">Ready.</pre>
+  <h2>Try a real song</h2>
+  <p>Pick a song file and paste its lyrics (plain lines, or LRC: timestamps are ignored). The vocals are
+     separated, the words are timed from the singing, then it plays with a word-by-word sweep.</p>
+  <input type="file" id="file" accept="audio/*">
+  <select id="han"><option value="none">Chinese characters: skip</option><option value="jyutping">Chinese: Cantonese (jyutping)</option></select>
+  <textarea id="lyrics" placeholder="Lyrics, one line per line"></textarea>
+  <p><button id="align" disabled>Separate and time</button><button id="play" disabled>Play</button><button id="stop" disabled>Stop</button></p>
+  <div id="karaoke"></div>
+  <script type="module" src="align-demo.js"></script>
+</body>
+</html>

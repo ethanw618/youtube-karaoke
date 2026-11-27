@@ -1,0 +1,62 @@
+# YouTube Karaoke (Chrome extension prototype)
+
+Turns a YouTube music video into karaoke: the singer's voice is removed from the tab's audio, your
+microphone plays through the speakers with reverb, and Hong Kong KTV-style lyrics are drawn over
+the video (two alternating lines with a blue sweep). Lyrics come from [LRCLIB](https://lrclib.net).
+When LRCLIB has word timing for a song, the sweep follows each word (for Chinese songs, usually each
+phrase); the panel then shows "(word timing)" after the song name. Otherwise it sweeps evenly across each line.
+
+## Load it
+
+1. Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and pick this folder.
+2. A setup page opens. Click **Allow microphone** and check that the level bar moves.
+3. Open a YouTube music video and click the extension's toolbar icon. The badge shows **ON**.
+   Click it again to turn karaoke off.
+
+The **Karaoke** button in the top-right of the video opens the controls: vocal removal amount, mic
+on/off and volume, reverb, lyrics timing (±0.5 s), a band to hide lyrics printed in the video, and
+a lyrics search if the automatic match is wrong.
+
+Use wired headphones or speakers: Bluetooth adds a noticeable delay to your voice. Keep the mic
+away from the speakers to avoid howling.
+
+## AI mode (default)
+
+- Vocals are removed by an AI model (HT-Demucs, vocals) running on your Mac's graphics chip. The
+  first time, it downloads once (~87 MB, from Hugging Face) while the classic remover plays; the
+  panel shows the progress. Later starts take a few seconds.
+- The AI needs about 10 s of audio ahead of what you hear, so an invisible copy of the video plays
+  ~10 s ahead and feeds it. At the start and after you seek, the video waits behind a short
+  countdown ("Getting the backing track ready… N"); pausing and resuming are instant.
+- **Auto-sync** shifts the lyrics to match when singing is actually heard; the panel shows
+  "listening…" then "locked +N s". The ±0.5 s buttons fine-tune on top. A locked shift is saved
+  per video.
+- If AI can't run (no WebGPU, download failed, too slow, or the video can't play embedded), it
+  falls back to Classic and says why in the panel. You can also pick Classic there.
+- The model's weights are for personal/research use only (their license is unclear), so don't
+  publish this extension with them.
+
+## Notes
+
+- Vocal removal is the classic center-cancel method: it works on stereo mixes with a centered
+  vocal, keeps the bass, and leaves some vocal echo. Mono videos show a warning.
+- The vocal remover is swappable (`src/audio/engines/registry.js`). To try the buffered test
+  engine (1 s delay, proves an AI engine can slot in), run this in the extension's service-worker
+  console: `chrome.storage.local.set({ devEngine: 'classic-buffered-test' })`.
+  Remove it with `chrome.storage.local.remove('devEngine')`.
+
+## Develop
+
+- `npm test` runs the unit tests (Node 25, no dependencies).
+- `node scripts/check-manifest.mjs` checks that every file the manifest names exists.
+- `dev/ai-demo.html` runs the AI on a test mix (`dev/make-test-voice.sh` first) and reports speed and separation; it can also separate a song file you pick.
+- `dev/overlay-demo.html` drives the lyric overlay with a fake clock: serve the folder
+  (`python3 -m http.server 8737`) and open `http://127.0.0.1:8737/dev/overlay-demo.html`
+  (add `?t=13` to freeze at a time, `?words` for the word-timed sample).
+- Design: `docs/specs/`. Build plan: `docs/superpowers/plans/`.
+
+## License
+
+MIT (see [LICENSE](LICENSE)). The bundled third-party code keeps its own licenses: ONNX Runtime
+Web and demucs-web (MIT), Transformers.js and OpenCC data (Apache-2.0), in `vendor/`. The AI models
+aren't in this repository: the extension downloads them on first use, under their own terms.

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MV sync evaluation</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #0f1219; color: #eef0f4; font: 13px/1.5 ui-monospace, monospace; }
+    pre { background: #181c26; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1 style="font: 600 18px system-ui">MV sync evaluation</h1>
+  <p style="font-family: system-ui">Runs the extension's live lyrics timing over a whole music video (dev/media/, not committed)
+     and compares it with a full-song alignment and with the lyric site's timing.</p>
+  <button id="run">Run</button>
+  <pre id="log">Ready.</pre>
+  <script type="module">import(`./mv-sync-eval.js?v=${Date.now()}`);</script>
+</body>
+</html>

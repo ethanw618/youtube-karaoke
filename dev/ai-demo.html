@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>AI separation spike</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #0f1219; color: #eef0f4; font: 14px/1.6 system-ui, sans-serif; }
+    h1 { font-size: 20px; margin: 0 0 12px; }
+    pre { background: #181c26; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+    button { font: inherit; padding: 6px 12px; margin-right: 8px; }
+    section { margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <h1>AI separation spike</h1>
+  <p>Runs the real AI engine (HT-Demucs vocals, WebGPU) on a test mix and reports speed and separation.
+     Generate the voice first with <code>dev/make-test-voice.sh</code>.</p>
+  <button id="run">Run test mix</button>
+  <pre id="log">Ready.</pre>
+  <section>
+    <h2 style="font-size:16px">Try your own song</h2>
+    <input type="file" id="file" accept="audio/*">
+    <button id="playInst" disabled>Play instrumental</button>
+    <button id="playVoc" disabled>Play vocals</button>
+    <button id="stop" disabled>Stop</button>
+  </section>
+  <script type="module" src="ai-demo.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev-static",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "dev/serve.py",
+        "8738"
+      ],
+      "port": 8738
+    }
+  ]
+}

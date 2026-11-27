@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Overlay demo</title>
+  <link rel="stylesheet" href="../src/content/overlay.css">
+  <style>
+    body { margin: 0; background: #0b0d12; color: #eee; font: 14px system-ui; padding: 16px; }
+    #movie_player { position: relative; width: min(960px, 100%); aspect-ratio: 16 / 9; background: #1b1f2a; overflow: hidden; }
+    #clock { margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div id="movie_player"></div>
+  <div id="clock"></div>
+  <script type="module">
+    // Dev-only harness: drives the real Overlay and Panel with a fake clock and sample (original) lyrics.
+    import { parseLrc, buildLines } from '../src/lyrics/lrc.js';
+    import { buildSchedule } from '../src/lyrics/schedule.js';
+    import { Overlay } from '../src/content/overlay.js';
+    import { singerMarks } from '../src/lyrics/singers.js';
+    import { Panel } from '../src/content/panel.js';
+    import { parseLyricsfile, linesFromLyricsfile } from '../src/lyrics/lyricsfile.js';
+
+    const LRC = `[ar:Demo]
+[00:05.00]男：晚風吹過這條舊街
+[00:08.20]女：霓虹映照你的笑臉
+[00:11.40]誰還記得（那年夏天）
+[00:14.60]合：一起唱到天光那遍
+[00:17.80]
+[00:27.00]Every light (every light) along the harbour
+[00:30.50]短短𨋢一句
+[00:33.00]A much longer English line that should be shrunk down so it fits inside the player width nicely`;
+    // ?words uses a word-timed sample in LRCLIB's lyricsfile format: uneven word lengths on
+    // purpose, so the sweep visibly speeds up and slows down.
+    const LYRICSFILE = `lines:
+- text: 晚風吹過 這條舊街
+  start_ms: 5000
+  end_ms: 9000
+  words:
+  - text: '晚風吹過 '
+    start_ms: 5000
+  - text: 這條舊街
+    start_ms: 8000
+- text: Hold on hold on to tonight
+  start_ms: 9500
+  end_ms: 14000
+  words:
+  - text: 'Hold '
+    start_ms: 9500
+  - text: 'on '
+    start_ms: 9700
+  - text: 'hold '
+    start_ms: 9900
+  - text: 'on '
+    start_ms: 10100
+  - text: 'to '
+    start_ms: 10300
+  - text: tonight
+    start_ms: 10500
+- text: 一起唱到 天光那遍
+  start_ms: 14500
+  end_ms: 18000
+  words:
+  - text: '一起唱到 '
+    start_ms: 14500
+  - text: 天光那遍
+    start_ms: 15200
+`;
+    const player = document.getElementById('movie_player');
+    const overlay = new Overlay(player);
+    const useWords = new URLSearchParams(location.search).has('words');
+    const lines = singerMarks(useWords ? linesFromLyricsfile(parseLyricsfile(LYRICSFILE)) : buildLines(parseLrc(LRC)));
+    overlay.setSchedule(buildSchedule(lines));
+    let offset = 0;
+    const panel = new Panel(player, {
+      onParams: (p) => console.log('params', p),
+      onOffset: (d) => { offset = d === 'reset' ? 0 : offset + d; panel.setOffset(offset); },
+      onSearch: (q) => panel.showResults([{ id: 1, trackName: q, artistName: 'Demo', duration: 245 }]),
+      onChoose: (id) => console.log('choose', id),
+      onBand: (on) => overlay.setBand(on),
+      onOpenSetup: () => console.log('open setup'),
+      onEngine: (e) => console.log('engine', e),
+      onAutoSync: (on) => console.log('autosync', on),
+      onCopyReport: () => panel.setReportNote('Copied (demo)'),
+      onTranscription: (on) => { console.log('transcription', on); demoStatus({ transcribing: on }); },
+      onDismissMismatch: () => { console.log('dismiss mismatch'); demoStatus({ mismatch: false }); },
+    });
+    // ?transcription: the "lyrics don't match" offer; then Use transcription / Back to lyrics
+    let demoState = { mismatch: true, transcribing: false };
+    const demoStatus = (p) => {
+      demoState = { ...demoState, ...p };
+      panel.setStatus({ trackLabel: demoState.transcribing ? 'transcribed (may contain mistakes)' : 'Demo – Sample',
+        canTranscribe: true, hasLyrics: !demoState.transcribing, canGoBack: true, ...demoState,
+        mismatch: demoState.mismatch && !demoState.transcribing });
+    };
+    panel.setParams({ strength: 1, micOn: true, micGain: 1, reverb: 0.3 });
+    panel.setOffset(0);
+    panel.setStatus({ mayNotMatch: true, trackLabel: 'Demo – Sample' });
+    if (new URLSearchParams(location.search).has('transcription')) {
+      demoStatus({});
+      player.querySelector('.kk-toggle').click();
+    }
+    // ?countdown shows the AI-mode states: countdown over the video, engine and auto-sync status.
+    if (new URLSearchParams(location.search).has('countdown')) {
+      overlay.setCountdown('Getting the backing track ready… 7');
+      panel.setEngine({ choice: 'ai', engine: 'ai', engineState: 'loading', progress: { phase: 'download', fraction: 0.45 } });
+      panel.setAutoSync({ enabled: true, aiActive: true, state: 'locked', offset: 12.4 });
+      player.querySelector('.kk-toggle').click();
+    }
+
+    const params = new URLSearchParams(location.search);
+    const fixed = params.has('t') ? Number(params.get('t')) : null;
+    const t0 = performance.now();
+    window.demo = { overlay, setTime: (t) => overlay.render(t) };
+    (function tick() {
+      const t = fixed ?? ((performance.now() - t0) / 1000) % 40;
+      overlay.render(t - offset);
+      document.getElementById('clock').textContent = `t = ${t.toFixed(1)} s`;
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Transcription spike</title>
+  <style>
+    body { margin: 0; padding: 24px; background: #0f1219; color: #eef0f4; font: 14px/1.6 system-ui, sans-serif; }
+    pre { background: #181c26; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+    button { font: inherit; padding: 6px 12px; margin-right: 8px; }
+  </style>
+</head>
+<body>
+  <h1 style="font-size:20px">Transcription spike</h1>
+  <p>Separates spoken test lines from synthetic music with the AI engine, transcribes each chunk with
+     Whisper (WebGPU) and matches it to the known lines. Run <code>dev/make-test-lines.sh</code> first.
+     Add <code>?model=onnx-community/whisper-small</code> to try another model.</p>
+  <button id="run">Run</button>
+  <pre id="log">Ready.</pre>
+  <script type="module" src="asr-demo.js"></script>
+</body>
+</html>
