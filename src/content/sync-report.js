@@ -45,7 +45,8 @@ export function buildSyncReport({
     // [t, 'reading', first, other] timing model built; [t, 'model', state] its state changed;
     // [t, 'emis', from, to] its first outputs (song time covered); [t, 'drop', from, to, why?] one
     // dropped; [t, 'timed', line] a line first timed; [t, 'race', reading kept, first's mean, n,
-    // other's mean, n] the reading race decided; [t, 'show'] its timing first shown
+    // other's mean, n] the reading race decided; [t, 'show'] its timing first shown; [t, 'seek', to]
+    // a jump in the video; [t, 'phase', look-ahead phase, hidden copy's time, playing|paused]
     aiEvents: events,
     aiReading: reading, // how the lyrics are read for timing: cantonese, mandarin, japanese, latin
     // as shown (video time) for lines timed from the singing: [line, start, end, syllable start/end pairs…]

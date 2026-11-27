@@ -537,6 +537,12 @@ function startLookahead() {
   st.handover = null;
   st.lookahead = new Lookahead(player, video, st.videoId, {
     send,
+    // the sync report's timeline: jumps and look-ahead phases; after a jump, the first outputs
+    // used and dropped are listed again (they're capped)
+    onPhase: ({ kind, phase, hiddenT, hiddenPaused, seekTo }) => {
+      if (kind === 'seeked') { st.emisCount = 0; st.emisDropped = 0; aiEvents.add(videoNow(), 'seek', seekTo); }
+      aiEvents.add(videoNow(), 'phase', phase, hiddenT, hiddenPaused ? 'paused' : 'playing');
+    },
     onCountdown: ({ seconds, waiting }) => {
       st.overlay?.setCountdown(
         waiting === 'ad' ? 'Waiting for an ad to finish…'

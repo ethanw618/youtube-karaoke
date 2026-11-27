@@ -161,8 +161,13 @@ export class Lookahead {
       next: this.next?.status() ?? null,
       ...partial,
     };
+    const prev = this.state.phase;
     const { state, actions } = lookaheadStep(this.state, obs);
     this.state = state;
+    // for the sync report: a jump, and each change of phase, with where the hidden copy is
+    if (partial.kind === 'seeked' || state.phase !== prev) {
+      this.hooks.onPhase?.({ kind: partial.kind, phase: state.phase, hiddenT: hidden?.t ?? null, hiddenPaused: hidden?.paused ?? null, seekTo: partial.seekTo ?? null });
+    }
     for (const a of actions) this.#perform(a);
   }
 
