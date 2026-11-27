@@ -334,3 +334,50 @@ test('real MV with back-to-back lines: transcription anchors win over a flat lou
   assert.equal(e.state, 'locked');
   assert.ok(Math.abs(e.offset - 21) <= 0.5, `offset ${e.offset}`);
 });
+
+// ---- a sung intro the lyrics leave out ----
+
+/**
+ * Made-up rap heard through the look-ahead (16 s ahead, in 1 s batches): an intro the lyrics leave
+ * out (2.6–20 s, choppy, with one denser stretch), one lyric line at 27 s, a pause with a short
+ * ad-lib at 35 s, then lines back to back from 42.7 s. The lyrics are where they're sung (d ≈ 0).
+ */
+function rapWithIntro({ seconds = 100, anchorsAt = null } = {}) {
+  const lines = [{ start: 27, end: 30.2 }];
+  for (let t = 42.7; t < seconds + 20; t += 2.3) lines.push({ start: t, end: t + 2.3 });
+  const r = prng(9);
+  const sung = (t) => (t >= 2.6 && t < 20) || (t >= 35 && t < 35.6) ||
+    lines.some((l) => t >= l.start + 0.3 && t < l.end - 0.1);
+  const sync = new AutoSync(lines);
+  const LAG = 16;
+  const res = [];
+  for (let b = 0; b < seconds + LAG; b++) {
+    const frames = [];
+    for (let k = 0; k < 10; k++) {
+      const t = Math.round((b + k / 10) * 10) / 10;
+      // rapped: a dip every third frame, except a denser 4.5 s in the intro and the ad-lib
+      const dense = (t >= 6 && t < 10.5) || (t >= 35 && t < 35.6);
+      const v = sung(t) && (dense || Math.round(t * 10) % 3 !== 2) ? 0.05 + r() * 0.12 : 0.002 + r() * 0.004;
+      frames.push({ t, v });
+    }
+    sync.add(frames);
+    if (anchorsAt !== null && b - LAG === anchorsAt) { sync.addAnchor({ d: -0.2 }); sync.addAnchor({ d: 0.4 }); }
+    res.push({ t: b - LAG, ...sync.estimate() });
+  }
+  return res;
+}
+
+test('a sung intro the lyrics leave out is not taken for the first line (fast rap)', () => {
+  // Not Like Us: loudness locked 20.8 s early on the intro, from its first 16 s (its first line
+  // laid over a denser stretch of the intro), and showed lines 20 s ahead until the AI timed two
+  // lines; without that, the ad-lib after the intro's pause gave an onset guess 8 s late.
+  for (const r of rapWithIntro()) {
+    assert.ok(r.offset === null || Math.abs(r.offset) <= 1, `${r.state} at ${r.offset} by ${r.t}s`);
+  }
+});
+
+test('a sung intro the lyrics leave out: two anchors still lock it', () => {
+  const res = rapWithIntro({ seconds: 60, anchorsAt: 30 });
+  for (const r of res) assert.ok(r.offset === null || Math.abs(r.offset) <= 1, `${r.state} at ${r.offset} by ${r.t}s`);
+  assert.equal(res.at(-1).state, 'locked');
+});

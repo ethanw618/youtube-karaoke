@@ -5,9 +5,11 @@
 //   - Searches d ∈ [−30, +90] s in 0.1 s steps by correlation. The first lock uses everything
 //     heard; once locked, the latest 60 s refine it.
 //   - Locks when the best score ≥ 0.3, beats the best *separate* peak by ≥ 0.1 (not just the
-//     main peak's slopes), and there are ≥ 6 s of singing.
+//     main peak's slopes), and ≥ 6 s of the singing falls on lyric lines at that shift (Not Like
+//     Us: one 3 s line laid over a sung intro the lyrics leave out locked 20.8 s early).
 //   - Moves to a different shift only after it wins twice in a row (follows edits in the video
-//     without jitter). Before any lock, the first clear onset after quiet gives a tentative shift.
+//     without jitter). Before any lock, the first singing, if quiet comes before it, gives a
+//     tentative shift.
 
 const STEP = 10; // grid frames per second
 const VOICED_FLOOR = 0.01; // RMS; real singing in the separated track measured 0.03–0.11
@@ -101,14 +103,17 @@ export class AutoSync {
   #onset(thr) {
     const ks = [...this.frames.keys()].sort((a, b) => a - b);
     const voiced = (k) => (this.frames.get(k) ?? 0) > thr;
-    for (let i = QUIET; i + ONSET_RUN <= ks.length; i++) {
+    // only the first run of singing: a later one after a pause isn't the first line either (Not
+    // Like Us: after an intro the lyrics leave out and a pause, an ad-lib gave a guess 8 s late)
+    for (let i = 0; i + ONSET_RUN <= ks.length; i++) {
       const k = ks[i];
       let run = true;
       for (let j = 0; j < ONSET_RUN; j++) if (ks[i + j] !== k + j || !voiced(k + j)) { run = false; break; }
       if (!run) continue;
+      if (i < QUIET) return null;
       let loud = 0;
       for (let q = k - QUIET; q < k; q++) if (voiced(q)) loud++;
-      if (loud <= QUIET * QUIET_MAX_VOICED) return k / STEP;
+      return loud <= QUIET * QUIET_MAX_VOICED ? k / STEP : null;
     }
     return null;
   }
@@ -127,6 +132,7 @@ export class AutoSync {
     const n = ts.length;
     const sumV = vv.reduce((a, b) => a + b, 0);
     const scores = new Float32Array((MAX_D - MIN_D) * STEP + 1);
+    const onLines = new Uint16Array(scores.length); // singing frames that fall on a lyric line
     let best = -Infinity, bestI = 0;
     for (let i = 0; i < scores.length; i++) {
       const dk = MIN_D * STEP + i;
@@ -140,6 +146,7 @@ export class AutoSync {
       const den = Math.sqrt((n * sumV - sumV * sumV) * (n * sumA - sumA * sumA));
       const s = den > 0 ? (n * sumVA - sumV * sumA) / den : 0;
       scores[i] = s;
+      onLines[i] = sumVA;
       if (s > best) { best = s; bestI = i; }
     }
     // Compare peaks on a lightly smoothed curve, and only count a rival peak if a real dip
@@ -190,7 +197,7 @@ export class AutoSync {
     for (let i = Math.max(0, bestI - w); i < bestI; i++) leftMin = Math.min(leftMin, sm[i]);
     for (let i = bestI + 1; i <= Math.min(sm.length - 1, bestI + w); i++) rightMin = Math.min(rightMin, sm[i]);
     const prominence = best - Math.max(leftMin, rightMin);
-    return { best, bestD: (MIN_D * STEP + exactI) / STEP, second, voiced: sumV, scoreAt, atEdge, prominence };
+    return { best, bestD: (MIN_D * STEP + exactI) / STEP, second, voiced: sumV, onLines: onLines[exactI], scoreAt, atEdge, prominence };
   }
 
   /** @returns {{ offset: number|null, state: 'listening'|'tentative'|'locked', confidence: number }} */
@@ -210,7 +217,7 @@ export class AutoSync {
       }
     }
 
-    const confident = (r) => !r.atEdge && r.voiced >= MIN_VOICED && r.best >= LOCK_SCORE && r.best - r.second >= LOCK_MARGIN;
+    const confident = (r) => !r.atEdge && r.voiced >= MIN_VOICED && r.onLines >= MIN_VOICED && r.best >= LOCK_SCORE && r.best - r.second >= LOCK_MARGIN;
 
     if (this.state !== 'locked') {
       // First lock: use everything heard (up to 5 min), so the right shift stands out clearly.
