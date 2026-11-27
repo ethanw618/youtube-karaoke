@@ -143,9 +143,9 @@
 .kk-queue-head { justify-content: space-between; font-weight: 600; }
 .kk-panel button:disabled { opacity: 0.4; cursor: default; }
 .kk-queue-list { margin: 0; padding: 0 0 0 1.4em; display: flex; flex-direction: column; gap: 3px; }
-.kk-queue-row { display: flex; align-items: center; gap: 3px; }
+.kk-queue-row { display: flex; align-items: center; gap: 3px; margin: 2px 0 4px; }
 .kk-queue-list li::marker { color: #a3a9b6; }
-.kk-queue-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kk-queue-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .kk-queue-list button { padding: 0 6px; }
 .kk-queue-note { color: #a3a9b6; font-size: 12px; }
 .kk-queue-note:empty, .kk-queue-list:empty { display: none; }

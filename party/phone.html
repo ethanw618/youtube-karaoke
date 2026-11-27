@@ -57,10 +57,9 @@
     .now-row .meta { flex: 1; min-width: 0; }
     .now-acts { display: flex; gap: 8px; flex: none; }
     .now-acts button { min-width: 52px; padding: 10px 12px; font-size: 18px; }
-    .item { display: flex; gap: 8px; align-items: center; }
-    .item .meta { flex: 1; min-width: 0; }
-    .icons { display: flex; gap: 4px; flex: none; }
-    .icons button { width: 36px; height: 36px; padding: 0; font-size: 16px; }
+    .item { display: flex; flex-direction: column; gap: 6px; }
+    .icons { display: flex; gap: 6px; flex-wrap: wrap; }
+    .icons button { min-width: 40px; height: 36px; padding: 0 10px; font-size: 15px; }
     .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
     .switch label { margin: 0; color: var(--text); font-size: 15px; }
     .switch input { width: auto; transform: scale(1.4); margin-right: 4px; }
@@ -79,7 +78,7 @@
       <div class="meta" id="now"><span class="empty">Nothing yet</span></div>
       <div class="now-acts">
         <button type="button" id="pause" aria-label="Pause" title="Pause">⏸</button>
-        <button type="button" id="skip" aria-label="Next song" title="Next song">⏭</button>
+        <button type="button" id="skip" aria-label="Skip to the next song" title="Skip to the next song">⏭ Skip</button>
       </div>
     </div>
 
@@ -170,7 +169,8 @@
         x.addEventListener('click', () => request(op, s.id));
         return x;
       };
-      if (!waiting) icons.append(b('⏭', 'top', 'Play next', i === 0), b('↑', 'up', 'Move up', i === 0), b('↓', 'down', 'Move down', i === n - 1));
+      // ⤒ Play next (to the top of the queue), not ⏭, which is Skip (the song singing now)
+      if (!waiting) icons.append(b('⤒ Play next', 'top', 'Play this song next', i === 0), b('↑', 'up', 'Move up', i === 0), b('↓', 'down', 'Move down', i === n - 1));
       icons.append(b('✕', 'remove', 'Remove from the queue'));
       li.append(meta, icons);
       return li;

@@ -22,7 +22,7 @@ export class Panel {
       <div class="kk-body">
         <div class="kk-queue">
           <div class="kk-row kk-queue-head"><span>Up next</span>
-            <button type="button" class="kk-next" title="Skip to the next song in the queue">Next song ▶</button></div>
+            <button type="button" class="kk-next" title="Skip to the next song in the queue now">⏭ Skip song</button></div>
           <label class="kk-row kk-shuffle" title="When a song ends, the next one is picked at random from the queue"><input type="checkbox" data-param="shuffle"> Random order</label>
           <ol class="kk-queue-list"></ol>
           <div class="kk-queue-note"></div>
@@ -376,11 +376,12 @@ export class Panel {
         who.textContent = ` · ${song.singer}`;
         name.append(who);
       }
+      // the title, then its buttons on a line of their own (⤒ Play next: to the top, not ⏭ Skip)
       const row = document.createElement('div');
       row.className = 'kk-queue-row';
-      row.append(name, btn('top', '⏭', 'Play next', i === 0), btn('up', '↑', 'Move up', i === 0), btn('down', '↓', 'Move down', i === songs.length - 1),
-        btn('remove', '✕', 'Remove from the queue', false));
-      li.append(row);
+      row.append(btn('top', '⤒ Play next', 'Play this song next: move it to the top', i === 0), btn('up', '↑', 'Move up', i === 0),
+        btn('down', '↓', 'Move down', i === songs.length - 1), btn('remove', '✕', 'Remove from the queue', false));
+      li.append(name, row);
       return li;
     }));
   }

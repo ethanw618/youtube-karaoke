@@ -67,12 +67,12 @@ The **Karaoke** button in the top-right of the video opens the panel:
 
 - **Adding songs**:
   - **+ Karaoke queue** under the title of any video page adds it to the end of the queue;
-    **⏭ Play next** puts it first.
+    **⤒ Play next** puts it first.
   - Each sidebar video has **+ Karaoke queue** in its thumbnail's corner, which queues it without
     leaving the page (playlists and mixes don't).
   - Any YouTube tab works, so you can pick songs in another tab while you sing.
-- **The panel's Up next**: ⏭ play next, ↑ ↓ reorder, ✕ remove, **Next song ▶** to skip, and
-  **Random order**.
+- **The panel's Up next**: **⤒ Play next** moves a song to the top, ↑ ↓ reorder, ✕ remove,
+  **⏭ Skip song** skips to the next song now, and **Random order**.
 - **Between songs**: when a song ends, the next one starts by itself. In AI mode there's no
   countdown, because the next song's start already went through the AI as the last one ended.
 - **Skipping mid-song**: once a song has played 10 s, the next song loads hidden and muted (its ad
@@ -93,7 +93,7 @@ People in the room add songs and use the controls from their phones. Nothing to 
 
 - **Taking turns**: phones' songs take turns, everyone's first song before anyone's second. Songs
   queued on the karaoke screen count as one more singer, and the screen can still reorder anything.
-- **Controls**: phones get pause or play, skip, play next, reorder, remove and Random order. Anyone
+- **Controls**: phones get pause or play, ⏭ Skip, ⤒ Play next, reorder, remove and Random order. Anyone
   with the room's QR code can use them.
 - **How phones connect**: the QR code opens a page on a small relay (a Cloudflare Worker,
   [relay/](relay/README.md)). It only introduces each phone to this computer; then they talk

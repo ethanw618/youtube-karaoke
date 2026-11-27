@@ -43,7 +43,7 @@ export class QueueButton {
     this.add.textContent = this.queued ? '✓ In karaoke queue' : '+ Karaoke queue';
     this.add.title = this.queued ? 'Take this song out of the karaoke queue' : 'Sing this song: add it to the end of the karaoke queue';
     this.add.classList.toggle('kk-queued', this.queued);
-    this.next.textContent = first ? '✓ Plays next' : '⏭ Play next';
+    this.next.textContent = first ? '✓ Plays next' : '⤒ Play next'; // (⏭ is Skip, in the panel)
     this.next.title = first ? 'This song is next in the karaoke queue' : 'Sing this song next: put it first in the karaoke queue';
     this.next.disabled = first;
     this.next.classList.toggle('kk-queued', first);
